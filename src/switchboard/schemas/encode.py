@@ -168,6 +168,22 @@ class Aggregator:
             case ReasoningDelta():
                 pass
 
+    @property
+    def text(self) -> str | None:
+        return "".join(self._text) if self._text else None
+
+    @property
+    def refusal(self) -> str | None:
+        return "".join(self._refusal) if self._refusal else None
+
+    @property
+    def tool_calls(self) -> list[tuple[str, str, str]]:
+        """``(id, name, JSON arguments)`` in index order."""
+        return [
+            (call_id, name, "".join(fragments))
+            for _, (call_id, name, fragments) in sorted(self._tool_calls.items())
+        ]
+
     def result(self) -> dict[str, Any]:
         message: dict[str, Any] = {
             "role": "assistant",

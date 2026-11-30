@@ -134,6 +134,7 @@ Provider fields not listed above (`api_version`, `unsupported_params`, `pool`,
   reference aliases, so chains cannot loop.
 - **`hedge`**: see [Hedging](#hedging). It needs at least one fallback.
 - **`fallback_on_refusal`**: see [Refusals](#refusals).
+- **`cache`**: the exact and semantic response caches. See [CACHING.md](CACHING.md).
 
 An alias cannot mix chat and embedding models. Embeddings use aliases the same way:
 retries, fallbacks and breakers apply, without hedging or a commit point.
@@ -152,7 +153,8 @@ an empty `when` matches every request (later rules are then reported as unreacha
 | `has_tools`, `has_images`, `stream` | the request has tools, has image input, streams |
 
 `use` is either `{ alias: <name> }` or an inline route with the alias fields `targets`,
-`fallbacks`, `sticky`, `hedge` and `fallback_on_refusal`. Rules apply only to requests
+`fallbacks`, `sticky`, `hedge`, `fallback_on_refusal` and `cache`. A `cache` next to an
+`alias` replaces that alias's cache policy, and `cache: {}` turns caching off. Rules apply only to requests
 for a known alias or model; an unknown name is a 404 before any rule runs. Metrics keep
 the requested alias as their `alias` label, and the access log adds `rule` and `route`.
 

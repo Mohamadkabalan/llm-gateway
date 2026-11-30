@@ -16,6 +16,7 @@ one, and requests in flight keep the table they started with.
 """
 
 import bisect
+import dataclasses
 import hashlib
 import itertools
 import random
@@ -26,6 +27,7 @@ from functools import cached_property
 from switchboard.routing.capabilities import estimate_prompt_tokens, missing_capabilities
 from switchboard.routing.config import (
     BreakerPolicy,
+    CachePolicy,
     Capabilities,
     HedgePolicy,
     ModelConfig,
@@ -74,6 +76,7 @@ class Route:
     fallbacks: tuple[ModelTarget, ...]
     hedge: HedgePolicy | None
     fallback_on_refusal: bool
+    cache: CachePolicy | None = None
 
     @property
     def kind(self) -> ModelKind:
@@ -100,6 +103,7 @@ class RoutePlan:
     fallback_on_refusal: bool = False
     keepalive_after: float = 5.0
     skipped: tuple[Skipped, ...] = ()
+    cache: CachePolicy | None = None  # None or a policy with no tier: caching off
 
     @property
     def route_label(self) -> str:
@@ -251,6 +255,7 @@ class RoutingTable:
             fallback_on_refusal=route.fallback_on_refusal,
             keepalive_after=self.keepalive_after,
             skipped=tuple(skipped),
+            cache=route.cache if route.cache is not None and route.cache.enabled else None,
         )
 
     def _choose(self, route: Route, request: RouteRequest) -> ModelTarget:
@@ -278,11 +283,15 @@ class RoutingTable:
             fallbacks=tuple(self._targets[m] for m in spec.fallbacks),
             hedge=spec.hedge,
             fallback_on_refusal=spec.fallback_on_refusal,
+            cache=spec.cache,
         )
 
     def _compile_rule(self, rule: Rule) -> Route:
         if rule.use.alias is not None:
-            return self._aliases[rule.use.alias]
+            alias = self._aliases[rule.use.alias]
+            if rule.use.cache is not None:  # the rule's cache policy replaces the alias's
+                return dataclasses.replace(alias, cache=rule.use.cache)
+            return alias
         spec = rule.use.route()
         assert spec is not None  # noqa: S101 (RuleAction validation guarantees one form)
         return self._compile(None, spec)

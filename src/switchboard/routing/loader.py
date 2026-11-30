@@ -29,6 +29,8 @@ from pydantic import BaseModel, ValidationError
 
 from switchboard.accounting.pricing import PriceTable, PricingError, load_pricing
 from switchboard.routing.config import (
+    CachePolicy,
+    CacheScope,
     ModelKind,
     RouteSpec,
     RoutingConfig,
@@ -432,7 +434,35 @@ class _SemanticChecker:
             )
         if route.hedge is not None:
             self._check_hedge(base, route, resolved_targets)
+        if route.cache is not None:
+            self.check_cache((*base, "cache"), route.cache, kinds)
         return next(iter(kinds)) if len(kinds) == 1 else None
+
+    def check_cache(self, path: ConfigPath, cache: CachePolicy, kinds: set[ModelKind]) -> None:
+        if not cache.enabled:
+            return
+        if ModelKind.EMBEDDING in kinds:
+            self.issue(path, "caching applies to chat completions only")
+        if cache.scope is CacheScope.GLOBAL:
+            self.issue(
+                (*path, "scope"),
+                "scope 'global' shares cached answers between teams",
+                "warning",
+            )
+        if cache.semantic is None:
+            return
+        name = cache.semantic.embedding
+        where: ConfigPath = (*path, "semantic", "embedding")
+        if name in self.config.aliases:
+            embedding_kinds = self._kinds([t.model for t in self.config.aliases[name].targets])
+        elif name in self.config.models:
+            embedding_kinds = {self.config.models[name].kind}
+        else:
+            hint = _suggest(name, [*self.config.aliases, *self.config.models])
+            self.issue(where, f"no alias or model named '{name}'" + _did_you_mean(hint))
+            return
+        if embedding_kinds != {ModelKind.EMBEDDING}:
+            self.issue(where, f"'{name}' is not an embedding model")
 
     def _check_hedge(
         self, base: ConfigPath, route: RouteSpec, resolved_targets: list[str] | None
@@ -503,6 +533,9 @@ class _SemanticChecker:
                     f"unknown alias '{action.alias}'" + _did_you_mean(hint),
                 )
                 return None
+            if action.cache is not None:
+                kinds = self._kinds([t.model for t in alias.targets])
+                self.check_cache((*base, "use", "cache"), action.cache, kinds)
             return self._route_kind(alias)
         route = action.route()
         return None if route is None else self.check_route((*base, "use"), route)

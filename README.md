@@ -9,7 +9,7 @@ virtual key. Switchboard does the rest:
 - enforces per-key and per-team budgets and rate limits
 - records cost, tokens and latency for every call
 
-> **Status: Phase 4 (keys, budgets, rate limits, accounting).**
+> **Status: Phase 5 (caching).**
 >
 > - **API.** `/v1/chat/completions`, `/v1/embeddings` and `/v1/models` work end to end
 >   with OpenAI, Anthropic (native Messages API) and Ollama.
@@ -19,8 +19,12 @@ virtual key. Switchboard does the rest:
 > - **Keys and money.** Clients authenticate with hashed virtual keys. Keys and teams
 >   carry rate limits and monthly budgets. Every request is priced from a versioned
 >   pricing file and written to a ledger in Postgres.
+> - **Caching.** Routes can answer repeated requests from an exact cache in Redis and,
+>   opt-in, a semantic cache in pgvector. Entries are per team, `Cache-Control` is
+>   honoured, and the ledger records what each hit saved.
 > - **Docs.** [docs/ROUTING.md](docs/ROUTING.md) covers routing and reliability,
->   [docs/ACCOUNTING.md](docs/ACCOUNTING.md) keys, limits, budgets and pricing, and
+>   [docs/ACCOUNTING.md](docs/ACCOUNTING.md) keys, limits, budgets and pricing,
+>   [docs/CACHING.md](docs/CACHING.md) the caches, and
 >   [docs/PROVIDERS.md](docs/PROVIDERS.md) what is translated, dropped or refused.
 > - **No keys needed.** The local stack includes a fake provider that speaks both the
 >   OpenAI and Anthropic APIs.
@@ -54,7 +58,8 @@ for chunk in stream:
 ```
 
 Every response carries `x-request-id`, `x-switchboard-provider`,
-`x-switchboard-model` and `x-switchboard-attempts`. Errors use the OpenAI error shape,
+`x-switchboard-model` and `x-switchboard-attempts`, and cached routes add
+`x-switchboard-cache` (`model="fake-cached"` shows a `HIT` the second time). Errors use the OpenAI error shape,
 so the SDK raises its usual exceptions. To watch failover and a circuit breaker with no
 keys at all, follow [Try failover locally](docs/ROUTING.md#try-failover-locally).
 

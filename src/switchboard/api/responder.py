@@ -19,6 +19,9 @@ gives the response the properties PLAN.md §2.1 needs:
   upstream connection, so providers stop generating billable output. (uvicorn
   silently drops writes to a closed connection, so without the watcher a stream would
   run to completion for nobody.)
+* **Caching.** On a cache miss the answer is collected as it streams; once the request
+  is priced, a complete answer is stored under the keys the lookup computed
+  (``switchboard.cache``). Hits never reach this class (``api/cached.py``).
 """
 
 import asyncio
@@ -32,6 +35,7 @@ from starlette.types import Message, Receive, Scope, Send
 
 from switchboard.accounting.ledger import RequestLedger, Served
 from switchboard.api.errors import error_body
+from switchboard.cache import DISABLED, CacheLookup, answer_to_cache
 from switchboard.lifecycle import Lifecycle
 from switchboard.observability.metrics import (
     INFLIGHT,
@@ -75,6 +79,7 @@ class ChatResponder(Response):
         received_at: float,
         log_fields: MutableMapping[str, object],
         ledger: RequestLedger,
+        cache: CacheLookup = DISABLED,
     ) -> None:
         # Starlette's Response.__init__ renders a body up front; this response has none
         # until the upstream call produces it, so only the attributes FastAPI reads are set.
@@ -88,6 +93,8 @@ class ChatResponder(Response):
         self._received_at = received_at
         self._log_fields = log_fields
         self._ledger = ledger
+        self._cache = cache
+        self._answer: Aggregator | None = None  # the full answer, when it may be cached
         self._output_chars = 0
         self._completion_id = f"chatcmpl-{uuid.uuid7().hex}"
         self._created = int(time.time())
@@ -183,6 +190,15 @@ class ChatResponder(Response):
             model=committed.target.upstream_model,
             include_usage=self._chat.include_usage,
         )
+        answer = None
+        if self._cache.wants_answer:
+            answer = self._answer = Aggregator(
+                completion_id=self._completion_id,
+                created=self._created,
+                model=committed.target.upstream_model,
+            )
+            for event in stream.head:
+                answer.add(event)
         try:
             if not self._started:
                 await send(self._start(200, _SSE_HEADERS))
@@ -192,6 +208,8 @@ class ChatResponder(Response):
             idle = committed.target.timeouts.idle
             async with idle_guard(idle, committed.ctx.timings) as watchdog:
                 async for event in stream.events:
+                    if answer is not None:
+                        answer.add(event)
                     if frame := encoder.encode(event):
                         watchdog.sending = True
                         await send(_body(frame))
@@ -204,7 +222,7 @@ class ChatResponder(Response):
 
     async def _aggregate(self, send: Send, committed: Committed[OpenStream]) -> None:
         stream = committed.value
-        aggregator = Aggregator(
+        aggregator = self._answer = Aggregator(
             completion_id=self._completion_id,
             created=self._created,
             model=committed.target.upstream_model,
@@ -275,6 +293,8 @@ class ChatResponder(Response):
                     (b"x-switchboard-dropped-params", ",".join(sorted(set(dropped))).encode())
                 )
             raw += [(k.encode(), v.encode()) for k, v in self._ledger.rate_headers().items()]
+            if (cache_header := self._cache.status.header) is not None:
+                raw.append((b"x-switchboard-cache", cache_header.encode()))
         if content_length is not None:
             raw.append((b"content-length", str(content_length).encode()))
         return {"type": "http.response.start", "status": status, "headers": raw}
@@ -284,7 +304,8 @@ class ChatResponder(Response):
         now = time.perf_counter()
         target = self._served_by()
         labels = (self._plan.route_label, target.provider, target.name)
-        REQUESTS.labels(*labels, str(self._status), self._outcome).inc()
+        cache_label = self._cache.status.label
+        REQUESTS.labels(*labels, str(self._status), self._outcome, cache_label).inc()
         REQUEST_DURATION.labels(*labels, str(self._chat.stream).lower()).observe(
             now - self._received_at
         )
@@ -302,11 +323,28 @@ class ChatResponder(Response):
                 OVERHEAD_FIRST_CHUNK.observe(self._first_token_at - read_at)
                 overhead_ms = (overhead_ms or 0.0) + (self._first_token_at - read_at) * 1000
         cost = self._ledger.finish(self._served(overhead_ms))
+        self._store_answer()
         self._log_fields.update(self._log_summary(target))
         if cost.usd:
             self._log_fields["cost_usd"] = str(cost.usd)
             if cost.estimated:
                 self._log_fields["cost_estimated"] = True
+
+    def _store_answer(self) -> None:
+        """Cache a complete answer, at the cost the ledger just computed for it."""
+        committed, answer, policy = self._committed, self._answer, self._cache.policy
+        if not self._finished or self._error is not None or committed is None:
+            return
+        if answer is None or policy is None or committed.refused:
+            return
+        entry = answer_to_cache(
+            answer,
+            model=committed.target.name,
+            cost_usd=self._ledger.completion_cost.usd,
+            policy=policy,
+        )
+        if entry is not None:
+            self._cache.store(entry)
 
     def _served(self, overhead_ms: float | None) -> Served:
         run, committed = self._run, self._committed
@@ -334,6 +372,7 @@ class ChatResponder(Response):
             if self._first_token_at is not None
             else None,
             overhead_ms=round(overhead_ms, 3) if overhead_ms is not None else None,
+            cache_status=self._cache.status.value,
         )
 
     def _log_summary(self, target: ModelTarget) -> dict[str, object]:
@@ -347,6 +386,8 @@ class ChatResponder(Response):
             "outcome": self._outcome,
             "attempts": run.upstream_calls,
         }
+        if self._cache.policy is not None:
+            fields["cache"] = self._cache.status.value
         optional: dict[str, object | None] = {
             "rule": plan.rule,
             "route": plan.route if plan.route != plan.alias else None,

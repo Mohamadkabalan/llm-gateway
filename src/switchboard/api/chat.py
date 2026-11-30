@@ -1,9 +1,11 @@
-"""``POST /v1/chat/completions``: authenticate, validate, route, admit, then hand off.
+"""``POST /v1/chat/completions``: authenticate, validate, route, admit, look up the
+cache, then hand off.
 
 Everything that can fail cheaply (auth, size, validation, routing, rate limits,
 budgets) fails here with a normal error response, and every refusal after
-authentication is still recorded in the ledger. The upstream work (retries,
-fallbacks, streaming) runs in ``ChatResponder``.
+authentication is still recorded in the ledger. A cache hit is replayed by
+``CachedResponder``; otherwise the upstream work (retries, fallbacks, streaming) runs
+in ``ChatResponder``, which stores the answer if the route caches.
 """
 
 from fastapi import APIRouter, Request
@@ -15,12 +17,16 @@ from switchboard.accounting.ledger import output_estimate
 from switchboard.api.admission import check_model_access, open_ledger, recorded
 from switchboard.api.auth import authenticate
 from switchboard.api.body import read_json
+from switchboard.api.cached import CachedResponder
 from switchboard.api.errors import GatewayError
 from switchboard.api.responder import ChatResponder
 from switchboard.api.tags import request_tags
+from switchboard.cache import DISABLED, parse_cache_control
+from switchboard.cache.embedder import Embedder
 from switchboard.routing.config import ModelKind
-from switchboard.routing.table import RouteRequest
+from switchboard.routing.table import ModelTarget, RouteRequest
 from switchboard.schemas.chat import ChatRequest
+from switchboard.schemas.events import Usage
 from switchboard.state import get_state
 
 router = APIRouter()
@@ -63,6 +69,34 @@ async def chat_completions(request: Request) -> Response:
         )
 
     scope_state = request.scope["state"]
+    lookup = DISABLED
+    if plan.cache is not None:
+
+        def charge(target: ModelTarget, tokens: int) -> None:
+            ledger.add_side_usage(target, Usage(input=tokens))
+
+        embed = Embedder(
+            executor=state.executor,
+            table=snapshot.table,
+            adapters=snapshot.adapters,
+            key=key,
+            request_id=scope_state["request_id"],
+            dimensions=state.settings.semantic_cache_dimensions,
+            on_usage=charge,
+        )
+        control = parse_cache_control(request.headers.get("cache-control"))
+        lookup = await state.cache.lookup(chat, plan, key, control, embed)
+        if lookup.hit is not None:
+            return CachedResponder(
+                chat=chat,
+                plan=plan,
+                table=snapshot.table,
+                lookup=lookup,
+                lifecycle=state.lifecycle,
+                received_at=scope_state["received_at"],
+                log_fields=scope_state["log"],
+                ledger=ledger,
+            )
     return ChatResponder(
         chat=chat,
         plan=plan,
@@ -74,6 +108,7 @@ async def chat_completions(request: Request) -> Response:
         received_at=scope_state["received_at"],
         log_fields=scope_state["log"],
         ledger=ledger,
+        cache=lookup,
     )
 
 

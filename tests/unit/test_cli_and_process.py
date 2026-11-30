@@ -12,7 +12,9 @@ from pathlib import Path
 import httpx
 import pytest
 
+from switchboard.admin_cli import EXIT_FAILED, semantic_cache_ddl
 from switchboard.cli import EXIT_INVALID_CONFIG, EXIT_INVALID_SETTINGS, EXIT_OK, main
+from switchboard.settings import Settings
 from tests.support import MINIMAL_CONFIG, REPO_ROOT
 
 
@@ -104,3 +106,20 @@ def test_sigterm_shuts_down_gracefully(tmp_path: Path) -> None:
     events = [json.loads(line)["event"] for line in output.splitlines() if line.startswith("{")]
     assert events.index("gateway.started") < events.index("gateway.stopping")
     assert events.index("gateway.stopping") < events.index("gateway.stopped")
+
+
+def test_semantic_cache_reset_ddl_uses_the_configured_dimensions() -> None:
+    settings = Settings(migrations_dir=REPO_ROOT / "migrations", semantic_cache_dimensions=768)
+    ddl = semantic_cache_ddl(settings)
+    assert "embedding   vector(768) NOT NULL" in ddl
+    assert "vector(1536)" not in ddl
+    assert "CREATE INDEX semantic_cache_embedding" in ddl
+
+
+def test_semantic_cache_reset_needs_confirmation(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("SWITCHBOARD_DATABASE_URL", "postgresql://u:p@127.0.0.1:1/db")
+    monkeypatch.setenv("SWITCHBOARD_KEY_PEPPER", "x" * 32)
+    assert main(["semantic-cache", "reset"]) == EXIT_FAILED  # refused before connecting
+    assert "--yes" in capsys.readouterr().err

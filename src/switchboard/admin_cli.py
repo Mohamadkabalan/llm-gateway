@@ -1,6 +1,7 @@
 """The database commands of the CLI: migrations, teams and keys.
 
-``switchboard migrate | create-team | create-key | revoke-key | ensure-key``. They read
+``switchboard migrate | create-team | create-key | revoke-key | ensure-key |
+semantic-cache reset``. They read
 ``SWITCHBOARD_DATABASE_URL`` and ``SWITCHBOARD_KEY_PEPPER`` like the gateway, and
 ``SWITCHBOARD_REDIS_URL`` (optional) to push revocations to running replicas.
 """
@@ -32,7 +33,9 @@ from switchboard.storage.migrate import MigrationError, migrate
 EXIT_OK = 0
 EXIT_FAILED = 3
 
-COMMANDS = ("migrate", "create-team", "create-key", "revoke-key", "ensure-key")
+COMMANDS = ("migrate", "create-team", "create-key", "revoke-key", "ensure-key", "semantic-cache")
+SEMANTIC_MIGRATION = "0002_semantic_cache.sql"
+_MIGRATION_VECTOR = "vector(1536)"
 
 
 def add_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -65,10 +68,24 @@ def add_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
     _limit_flags(ensure)
     _limit_flags(ensure, prefix="team-")
 
+    semantic = commands.add_parser("semantic-cache", help="manage the semantic cache table")
+    semantic.add_argument(
+        "action",
+        choices=["reset"],
+        help="reset: drop and recreate the table with SWITCHBOARD_SEMANTIC_CACHE_DIMENSIONS "
+        "(deletes every semantic-cache entry)",
+    )
+    semantic.add_argument("--yes", action="store_true", help="confirm deleting every entry")
+
 
 def run(args: argparse.Namespace, settings: Settings) -> int:
     if settings.database_url is None:
         print("SWITCHBOARD_DATABASE_URL is not set.", file=sys.stderr)
+        return EXIT_FAILED
+    if args.command == "semantic-cache" and not args.yes:
+        print(
+            "error: this deletes every semantic-cache entry; run again with --yes", file=sys.stderr
+        )
         return EXIT_FAILED
     command: Callable[[asyncpg.Connection[asyncpg.Record]], Awaitable[None]] = {
         "migrate": lambda conn: _migrate(conn, settings),
@@ -76,6 +93,7 @@ def run(args: argparse.Namespace, settings: Settings) -> int:
         "create-key": lambda conn: _create_key(conn, args, settings),
         "revoke-key": lambda conn: _revoke_key(conn, args, settings),
         "ensure-key": lambda conn: _ensure_key(conn, args, settings),
+        "semantic-cache": lambda conn: _reset_semantic_cache(conn, settings),
     }[args.command]
     try:
         asyncio.run(_with_connection(str(settings.database_url), command))
@@ -161,6 +179,29 @@ async def _ensure_key(
         team_limits=_limits(args, prefix="team_"),
     )
     print(f"key {key.name!r} ({key.prefix}…) is ready in team {args.team!r}")
+
+
+def semantic_cache_ddl(settings: Settings) -> str:
+    """The semantic-cache migration with the configured vector size."""
+    path = settings.migrations_dir / SEMANTIC_MIGRATION
+    try:
+        sql = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ManageError(f"cannot read {path}: {exc}") from None
+    if sql.count(_MIGRATION_VECTOR) != 1:
+        raise ManageError(f"{path} does not declare the column as {_MIGRATION_VECTOR}")
+    return sql.replace(_MIGRATION_VECTOR, f"vector({settings.semantic_cache_dimensions})")
+
+
+async def _reset_semantic_cache(
+    conn: asyncpg.Connection[asyncpg.Record], settings: Settings
+) -> None:
+    ddl = semantic_cache_ddl(settings)
+    async with conn.transaction():
+        await conn.execute("DROP TABLE IF EXISTS semantic_cache")
+        await conn.execute(ddl)
+    dimensions = settings.semantic_cache_dimensions
+    print(f"semantic cache reset: empty, {dimensions} dimensions; restart the gateways")
 
 
 def _pepper(settings: Settings) -> bytes:

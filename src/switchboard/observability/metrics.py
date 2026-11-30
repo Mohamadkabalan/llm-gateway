@@ -30,12 +30,15 @@ _OVERHEAD_BUCKETS = (
 
 REQUESTS = Counter(
     "switchboard_requests",
-    "Chat completion requests that reached routing, by final outcome.",
-    ["alias", "provider", "model", "status", "outcome"],
+    "Requests that reached routing, by final outcome and cache status (hit, "
+    "semantic_hit, miss, bypass, disabled). A cache hit is labelled with the model "
+    "that originally produced the answer.",
+    ["alias", "provider", "model", "status", "outcome", "cache"],
 )
 REQUEST_DURATION = Histogram(
     "switchboard_request_duration_seconds",
-    "Time from request received to response complete (whole stream for streaming).",
+    "Time from request received to response complete (whole stream for streaming). "
+    "Upstream-served requests only; cache hits are in switchboard_cache_hit_duration_seconds.",
     ["alias", "provider", "model", "stream"],
     buckets=_LATENCY_BUCKETS,
 )
@@ -163,4 +166,36 @@ DEGRADED = Counter(
     "Requests served with a subsystem degraded: limits (Redis unavailable at admission), "
     "settlement, auth (a stale cached key served while the store is down).",
     ["subsystem"],
+)
+
+# --- caching (Phase 5) -----------------------------------------------------------------
+
+CACHE_LOOKUPS = Counter(
+    "switchboard_cache_lookups",
+    "Cache lookups by tier (exact, semantic) and result: hit, miss, stale (older than "
+    "the client's max-age), skipped (semantic: the final turn is not plain user text), "
+    "error (the store or the embedding call failed; the request is served uncached).",
+    ["tier", "result"],
+)
+CACHE_WRITES = Counter(
+    "switchboard_cache_writes",
+    "Answers written to the cache, by tier and result (stored, error).",
+    ["tier", "result"],
+)
+CACHE_SAVED = Counter(
+    "switchboard_cache_saved_usd",
+    "What cache hits saved: the original cost of every answer served from the cache.",
+    ["team"],
+)
+CACHE_SIMILARITY = Histogram(
+    "switchboard_cache_semantic_similarity",
+    "Cosine similarity of the nearest semantic-cache candidate per lookup, hit or not; "
+    "use it to choose a route's threshold.",
+    buckets=(0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.925, 0.95, 0.96, 0.97, 0.98, 0.99, 0.995, 1.0),
+)
+CACHE_HIT_DURATION = Histogram(
+    "switchboard_cache_hit_duration_seconds",
+    "Time from request received to a cached answer sent, by tier.",
+    ["tier"],
+    buckets=_OVERHEAD_BUCKETS,
 )

@@ -1,6 +1,6 @@
 # Switchboard: implementation plan
 
-**Status:** approved 2026-11-27. **Progress:** Phases 0–4 complete. The Phase 1 decision gate (§0.1) is still open: it needs a benchmark run on a quiet machine. Phase notes are in §20. You chose Python, a Next.js admin UI and the repo name `llm-gateway`, and left the other open questions to me; §20 records how I resolved them. Measured results live in `bench/results/` and the ADRs, each with the command that produced it. Every other number in this file is a provider fact (with a source), a config default, or an explicit *target*.
+**Status:** approved 2026-11-27. **Progress:** Phases 0–5 complete. The Phase 1 decision gate (§0.1) is still open: it needs a benchmark run on a quiet machine. Phase notes are in §20. You chose Python, a Next.js admin UI and the repo name `llm-gateway`, and left the other open questions to me; §20 records how I resolved them. Measured results live in `bench/results/` and the ADRs, each with the command that produced it. Every other number in this file is a provider fact (with a source), a config default, or an explicit *target*.
 
 Switchboard is a self-hostable LLM gateway. Apps call one OpenAI-compatible endpoint with a virtual key. The gateway:
 
@@ -559,7 +559,7 @@ rules:                                     # evaluated top to bottom; first matc
   - The final user turn is embedded through a configured embedding alias.
   - A candidate must match **exactly** on the context fingerprint (system prompt, all earlier turns, tools, response format and target) and be within the cosine-similarity threshold on the final turn. This keeps false hits away from different system prompts or conversation states.
   - It is skipped for requests whose final turn has images or tool results.
-  - It uses an HNSW index with pgvector's iterative index scans for filtered queries (version to verify in Phase 5).
+  - It uses an HNSW index with pgvector's iterative index scans for filtered queries (added in pgvector 0.8.0; compose pins 0.8.7; verified in Phase 5, ADR-0007).
   - The embedding dimension is a deploy-time setting (default 1536). Changing it requires `switchboard semantic-cache reset`.
 - **Client controls.**
   - `Cache-Control: no-cache` skips the read but still writes.
@@ -730,10 +730,10 @@ Every limits key of a team shares the hash tag `{t:<team id>}`, so the admission
 
   | Group | Metrics |
   |---|---|
-  | Traffic and latency | `switchboard_requests_total{alias,provider,model,status,outcome}` (a `cache` label joins in Phase 5), `switchboard_request_duration_seconds`, `switchboard_ttft_seconds` |
+  | Traffic and latency | `switchboard_requests_total{alias,provider,model,status,outcome,cache}`, `switchboard_request_duration_seconds`, `switchboard_ttft_seconds` |
   | Gateway overhead | `switchboard_gateway_overhead_seconds{phase=pre_upstream\|first_chunk_forward}` |
   | Tokens and cost | `switchboard_tokens_total{type}`, `switchboard_cost_usd_total{team,provider,model}` |
-  | Cache | `switchboard_cache_lookups_total`, `switchboard_cache_saved_usd_total` |
+  | Cache | `switchboard_cache_lookups_total{tier,result}`, `switchboard_cache_writes_total`, `switchboard_cache_saved_usd_total{team}`, `switchboard_cache_semantic_similarity`, `switchboard_cache_hit_duration_seconds` |
   | Reliability | `switchboard_attempts_total{outcome}`, `switchboard_fallbacks_total{from,to,reason}`, `switchboard_retries_total`, `switchboard_breaker_state{provider_model}`, `switchboard_hedges_total` |
   | Limits and budgets | `switchboard_ratelimit_rejections_total`, `switchboard_budget_utilization_ratio{team}` |
   | Process internals | `switchboard_inflight_requests`, `switchboard_usage_queue_depth`, `switchboard_usage_events_dropped_total`, `switchboard_config_reloads_total`, plus the standard process metrics (RSS, CPU, open FDs) |
@@ -1379,3 +1379,76 @@ run that produced them; raw files are in `bench/results/`.
     - one usage row per request, with the expected tokens and cost;
     - the Postgres pause test;
     - a revoked key is rejected within 1 s.
+
+### Phase 5 notes (2026-11-28)
+
+- **What the Phase 5 code covers.**
+  - `cache/keys.py`: the canonical request, the exact key and the context fingerprint.
+  - `cache/entry.py`: the stored answer, its zstd encoding and its replay as stream
+    events.
+  - `cache/exact.py` and `cache/semantic.py`: the Redis and pgvector stores, each with
+    an in-process fallback.
+  - `cache/service.py`: lookup and store.
+  - `cache/embedder.py`: the semantic lookup's embedding call, through the executor.
+  - `api/cached.py`: serving hits.
+  - `migrations/0002_semantic_cache.sql` and `switchboard semantic-cache reset`.
+  - The full reference is `docs/CACHING.md`; ADR-0007 covers pgvector.
+- **Policy lives on routes.** `cache` sits on aliases and inline rule routes. On a rule
+  that names an alias, it replaces that alias's policy, and `cache: {}` turns caching
+  off. The shipped config caches `smart` and `fast` (exact, 1 h) and adds
+  `fake-cached` and `fake-semantic`. `fake` stays uncached, because the stack tests
+  count its upstream calls.
+- **Key details the plan left open.**
+  - The primary target, not the alias, is keyed, so each side of an A/B split keeps
+    its own entries.
+  - An answer served by a fallback is stored under the primary's key.
+  - Defaults are made explicit, and equivalent shapes are unified, as listed in
+    `docs/CACHING.md`.
+  - A refusal is never cached, even with `finish_reason: stop`.
+- **Hits are replayed through the normal encoder**, with the original usage in the
+  body. The ledger row has cost 0, empty token columns and `saved_usd` set to the
+  original cost. Admission still runs first, so rate limits and budgets apply to hits,
+  and settlement refunds the TPM charge.
+- **Semantic lookups.**
+  - **Cost.** The embedding call goes through the executor (retries, breakers), and its
+    cost is charged to the request (`RequestLedger.add_side_usage`). A semantic hit is
+    therefore cheap, not free.
+  - **One call.** The vector is reused to store the answer on a miss, so each request
+    makes at most one embedding call.
+  - **Bounded.** `lookup_timeout` (default 2 s) bounds the embedding plus the search.
+- **pgvector, verified.** Iterative index scans arrived in 0.8.0, and compose pins
+  0.8.7 (pgvector changelog, 2026-11-28). Lookups use `relaxed_order` with the
+  materialized-CTE re-sort from the pgvector README. HNSW caps `vector` at 2,000
+  dimensions, so `SWITCHBOARD_SEMANTIC_CACHE_DIMENSIONS` (default 1536) is capped
+  there.
+- **Metrics.**
+  - `switchboard_requests_total` gains the `cache` label.
+  - Hits are left out of the request-duration and TTFT histograms, so they do not make
+    a provider look faster, and get `switchboard_cache_hit_duration_seconds` instead.
+  - `switchboard_cache_semantic_similarity` records the nearest candidate's similarity
+    on every lookup, as input for tuning thresholds.
+- **Fake provider.** `@angle:<degrees>` at the start of a text embeds it at that angle,
+  so two texts have similarity cos(difference). The semantic tests use it to sit either
+  side of a threshold.
+- **Acceptance.**
+  - Unit tests:
+    - key normalization: every equivalence and every output-affecting change, plus a
+      Hypothesis field-order property;
+    - scope isolation, entry round trips and the never-cached cases;
+    - config validation with line numbers;
+    - ledger accounting for hits and side calls.
+  - Component suite (real sockets, fakeredis, the in-memory semantic store):
+    - miss then hit for streaming and non-streaming, with the hit reaching no upstream
+      (fake stats);
+    - `no-cache`, `no-store` and `max-age`;
+    - team and key scope isolation;
+    - a semantic hit above the threshold and a miss below it (crafted embeddings), and
+      no match across system prompts;
+    - `length`, refusals, unrequested tool calls, errors and mid-stream failures never
+      cached;
+    - Redis down: a bypass, and the request is still served.
+  - `tests/integration/test_cache_stack.py` checks the same against real Redis and
+    pgvector in the compose stack: hits, TTLs, the Cache-Control directives, isolation,
+    semantic hit and miss, and the `hit_count`. **It has not run yet:** Docker was not
+    reachable from this machine's WSL distro during Phase 5. Run `make up`, then
+    `make test-integration`.

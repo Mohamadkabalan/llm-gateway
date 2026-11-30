@@ -168,7 +168,10 @@ budget blocked, unknown model), upstream errors and cancelled requests. A row ho
 - the status, HTTP status and every attempt;
 - tokens per bucket, `cost_usd`, `cost_estimated` and `hedge_waste_usd` (the estimated
   input cost of a cancelled hedge);
-- the pricing version, TTFT, latency and the gateway's own overhead.
+- the pricing version, TTFT, latency and the gateway's own overhead;
+- `cache_status` and `saved_usd`. A cache hit costs nothing, plus the embedding on a
+  semantic hit, and records the original answer's cost as `saved_usd`. See
+  [CACHING.md](CACHING.md#accounting).
 
 The table is partitioned by month. The gateway creates this month's and next month's
 partitions, and rows for a month with no partition go to a default partition rather
@@ -202,7 +205,7 @@ applied is an error. `/ready` reports pending migrations as not ready.
 | `switchboard_budget_utilization_ratio` (gauge) | `team`: spend over the hard budget |
 | `switchboard_auth_failures_total` | `reason`: malformed, unknown, revoked, expired |
 | `switchboard_usage_queue_depth` (gauge), `switchboard_usage_events_written_total`, `…_dropped_total`, `switchboard_usage_write_errors_total` | |
-| `switchboard_degraded_total` | `subsystem`: limits, settlement, auth |
+| `switchboard_degraded_total` | `subsystem`: limits, settlement, auth, cache |
 
 Labels stop at team, never key. Per-key detail lives in the ledger.
 

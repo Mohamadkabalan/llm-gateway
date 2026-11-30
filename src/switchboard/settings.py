@@ -73,6 +73,15 @@ class Settings(BaseSettings):
         default=8 * 1024 * 1024, ge=1024, description="Larger request bodies get a 413."
     )
 
+    semantic_cache_dimensions: int = Field(
+        default=1536,
+        ge=1,
+        le=2000,  # pgvector's HNSW index limit for the vector type
+        description="Embedding size stored by the semantic cache. It is the size of the "
+        "semantic_cache.embedding column, so changing it needs `switchboard "
+        "semantic-cache reset`. Embedding requests ask for this many dimensions.",
+    )
+
     redis_url: RedisDsn | None = None
     database_url: PostgresDsn | None = None
 

@@ -28,6 +28,13 @@ from switchboard.api.errors import install_error_handlers
 from switchboard.api.middleware import RequestContextMiddleware
 from switchboard.auth.resolver import KeyResolver
 from switchboard.auth.store import KeyStore, NoKeyStore, PostgresKeyStore
+from switchboard.cache import ResponseCache
+from switchboard.cache.exact import ExactStore, MemoryExactStore, RedisExactStore
+from switchboard.cache.semantic import (
+    MemorySemanticStore,
+    PostgresSemanticStore,
+    SemanticStore,
+)
 from switchboard.lifecycle import Lifecycle
 from switchboard.limits.alerts import Alerts
 from switchboard.limits.limiter import Limiter
@@ -92,6 +99,7 @@ def build_api(
         config.start(watch_seconds=settings.config_watch_seconds)
 
         services = _Services.start(settings, given, redis=redis, pg_pool=pg_pool)
+        cache = _response_cache(settings, redis, pg_pool)
         app.state.switchboard = AppState(
             settings=settings,
             lifecycle=lifecycle,
@@ -105,6 +113,7 @@ def build_api(
             keys=services.keys,
             limiter=services.limiter,
             usage=services.usage,
+            cache=cache,
             redis=redis,
             pg_pool=pg_pool,
         )
@@ -117,6 +126,7 @@ def build_api(
             # period for open ones; this catches work that outlived its connection.
             _log.info("gateway.stopping", inflight=lifecycle.inflight)
             drained = await _wait_idle(lifecycle, _DRAIN_TIMEOUT_AFTER_SERVER)
+            await cache.aclose()
             await services.aclose()
             await config.aclose()
             await breakers.aclose()
@@ -229,6 +239,23 @@ class _Services:
         await self.alerts.aclose()
         if self.writer is not None:
             await self.writer.aclose()  # flush the ledger last
+
+
+def _response_cache(
+    settings: Settings, redis: Redis | None, pg_pool: asyncpg.Pool[asyncpg.Record] | None
+) -> ResponseCache:
+    """Redis and Postgres when configured; otherwise per-process stores, which are
+    correct for one replica (each replica then has its own cache)."""
+    exact: ExactStore = RedisExactStore(redis) if redis is not None else MemoryExactStore()
+    dimensions = settings.semantic_cache_dimensions
+    semantic: SemanticStore
+    if pg_pool is not None:
+        store = PostgresSemanticStore(pg_pool, dimensions=dimensions)
+        store.start()
+        semantic = store
+    else:
+        semantic = MemorySemanticStore(dimensions=dimensions)
+    return ResponseCache(exact, semantic)
 
 
 def _pepper(settings: Settings) -> bytes:

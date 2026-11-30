@@ -1,6 +1,11 @@
 # Switchboard routing config. Full reference: docs/ROUTING.md. Edits are picked up
 # within a second (or run `make reload`); an invalid edit is logged and ignored.
 #
+# Caching (docs/CACHING.md) is per alias: `cache: { exact: { ttl: 1h } }` answers
+# identical requests from Redis; `semantic:` (opt-in) also matches requests whose
+# final user turn means the same. Entries are per team unless `scope` says otherwise.
+# Clients can opt out per request with `Cache-Control: no-cache` or `no-store`.
+#
 # Secrets never live here: providers name the environment variable holding their key.
 # Providers marked `optional: true` are disabled (with a warning) when that variable is
 # unset, so `make up` works without any provider keys.
@@ -101,10 +106,12 @@ aliases:
     description: Default for complex tasks.
     targets: [{ model: anthropic/claude-sonnet-5-5 }]
     fallbacks: [openai/gpt-5.4-mini, anthropic/claude-haiku-5-5]
+    cache: { exact: { ttl: 1h } }
   fast:
     description: Low latency, low cost.
     targets: [{ model: anthropic/claude-haiku-5-5 }]
     fallbacks: [openai/gpt-5.4-mini]
+    cache: { exact: { ttl: 1h } }
   local:
     targets: [{ model: ollama/llama3.2 }]
   fake:
@@ -117,6 +124,16 @@ aliases:
     description: A fake Claude model that fails over to the fake OpenAI model.
     targets: [{ model: fake-flaky/fake-claude-flaky }]
     fallbacks: [fake/fake-chat]
+  fake-cached:
+    description: The fake provider behind the exact cache.
+    targets: [{ model: fake/fake-chat }]
+    cache: { exact: { ttl: 10m } }
+  fake-semantic:
+    description: The fake provider behind the exact and semantic caches.
+    targets: [{ model: fake/fake-chat }]
+    cache:
+      exact: { ttl: 10m }
+      semantic: { embedding: fake-embed, threshold: 0.95, ttl: 1h }
   fake-embed:
     targets: [{ model: fake/fake-embed }]
   embed-default:

@@ -145,7 +145,7 @@ def _reply(
     if error is not None:
         client = error.client_error
         outcome = "client_error" if error.kind in CLIENT_FAULT_KINDS else "upstream_error"
-        REQUESTS.labels(*labels, str(client.status), outcome).inc()
+        REQUESTS.labels(*labels, str(client.status), outcome, "disabled").inc()
         log.update(outcome=outcome, error_kind=error.kind.value, error_detail=error.message[:500])
         if error.kind is ErrorKind.RATE_LIMITED and error.retry_after is not None:
             headers["retry-after"] = str(max(1, round(error.retry_after)))
@@ -164,7 +164,7 @@ def _reply(
         headers["x-switchboard-dropped-params"] = ",".join(
             sorted(set(committed.ctx.dropped_params))
         )
-    REQUESTS.labels(*labels, "200", "success").inc()
+    REQUESTS.labels(*labels, "200", "success", "disabled").inc()
     log.update(outcome="success", prompt_tokens=committed.value.prompt_tokens)
     if cost.usd:
         log["cost_usd"] = str(cost.usd)

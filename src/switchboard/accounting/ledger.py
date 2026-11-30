@@ -4,7 +4,9 @@ Endpoints create a ``RequestLedger`` once the key is known, call ``admit`` befor
 upstream work, and ``reject`` or ``finish`` exactly once at the end. ``finish``:
 
 * prices provider-reported usage at the active pricing version, or estimates the cost
-  (``cost_estimated``) when a stream ended without usage;
+  (``cost_estimated``) when a stream ended without usage. A cache hit costs nothing
+  and records what it saved (``saved_usd``); side calls made for the request (the
+  semantic cache's embedding) are added with ``add_side_usage``;
 * settles the budget reservation and corrects the TPM buckets (in the background);
 * adds tokens and cost to the metrics;
 * queues the ``usage_events`` row.
@@ -62,6 +64,9 @@ class Served:
     output_chars: int = 0
     ttft_ms: float | None = None
     overhead_ms: float | None = None
+    cache_status: str = "disabled"
+    cached: bool = False  # answered from the cache: no upstream tokens, no completion cost
+    saved_usd: Decimal = Decimal(0)
 
 
 class RequestLedger:
@@ -95,6 +100,10 @@ class RequestLedger:
         self.prompt_tokens = 0
         self.admitted: Admitted | None = None
         self.plan: RoutePlan | None = None
+        self.completion_cost = Cost(Decimal(0))  # the answer's own cost, set by ``finish``
+        self._side_cost = Decimal(0)
+        self._side_tokens = 0
+        self._side_estimated = False
         self._done = False
 
     # --- before the upstream call ------------------------------------------------------
@@ -135,6 +144,21 @@ class RequestLedger:
             hold_s=hold_s,
         )
 
+    def add_side_usage(self, target: ModelTarget, usage: Usage) -> None:
+        """A call made on the request's behalf (an embedding for the semantic cache):
+        its tokens and cost are added to the request's."""
+        self._side_tokens += usage.prompt_total + usage.output
+        _count_tokens(usage)
+        if self._prices is None:
+            return
+        value = self._prices.cost(target.name, usage)
+        if value is None:
+            self._side_estimated = True
+            return
+        self._side_cost += value
+        if value:
+            COST.labels(self.key.team_name, target.provider, target.name).inc(float(value))
+
     def rate_headers(self) -> dict[str, str]:
         return self.admitted.rate.headers() if self.admitted is not None else {}
 
@@ -149,23 +173,27 @@ class RequestLedger:
         )
 
     def finish(self, served: Served) -> Cost:
-        cost = self._cost(served)
+        """Returns the request's total cost: the answer's plus any side calls'."""
+        answer = self.completion_cost = self._cost(served)
+        cost = Cost(answer.usd + self._side_cost, answer.estimated or self._side_estimated)
         tokens = None
         if served.usage is not None:
-            tokens = served.usage.prompt_total + served.usage.output
+            tokens = served.usage.prompt_total + served.usage.output + self._side_tokens
+        elif served.cached:
+            tokens = self._side_tokens  # refunds the TPM charged at admission
         if self._limiter is not None:
             self._limiter.settle(self.admitted, self.key, tokens=tokens, cost=cost)
         if served.usage is not None:
             _count_tokens(served.usage)
-        if served.target is not None and cost.usd:
+        if served.target is not None and answer.usd:
             COST.labels(self.key.team_name, served.target.provider, served.target.name).inc(
-                float(cost.usd)
+                float(answer.usd)
             )
         self._write(served, cost, status=OUTCOME_STATUS.get(served.outcome, served.outcome))
         return cost
 
     def _cost(self, served: Served) -> Cost:
-        if self._prices is None or served.target is None:
+        if self._prices is None or served.target is None or served.cached:
             return Cost(Decimal(0))
         if served.usage is not None:
             value = self._prices.cost(served.target.name, served.usage)
@@ -190,7 +218,7 @@ class RequestLedger:
         if self._done:
             return
         self._done = True
-        usage = served.usage
+        usage = None if served.cached else served.usage
         plan = self.plan
         self._sink.put(
             UsageEvent(
@@ -209,6 +237,7 @@ class RequestLedger:
                 http_status=served.http_status,
                 error_type=served.error_kind,
                 stream=self._stream,
+                cache_status=served.cache_status,
                 fallback_used=served.fallback,
                 attempts=orjson.dumps(served.attempts).decode(),
                 input_tokens=usage.input if usage else None,
@@ -218,6 +247,7 @@ class RequestLedger:
                 reasoning_tokens=usage.reasoning if usage else None,
                 cost_usd=cost.usd,
                 cost_estimated=cost.estimated,
+                saved_usd=served.saved_usd,
                 hedge_waste_usd=self._hedge_waste(served.hedge_losers),
                 pricing_version=self._prices.version if self._prices is not None else None,
                 ttft_ms=round(served.ttft_ms) if served.ttft_ms is not None else None,

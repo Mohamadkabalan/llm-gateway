@@ -9,6 +9,7 @@ from redis.asyncio import Redis
 
 from switchboard.accounting.usage import UsageSink
 from switchboard.auth.resolver import KeyResolver
+from switchboard.cache import ResponseCache
 from switchboard.lifecycle import Lifecycle
 from switchboard.limits.limiter import Limiter
 from switchboard.readiness import ReadinessChecker
@@ -27,6 +28,7 @@ class AppState:
     keys: KeyResolver
     limiter: Limiter | None  # None without Redis: no rate limits or budgets
     usage: UsageSink
+    cache: ResponseCache
     redis: Redis | None = None
     pg_pool: asyncpg.Pool[asyncpg.Record] | None = None
 

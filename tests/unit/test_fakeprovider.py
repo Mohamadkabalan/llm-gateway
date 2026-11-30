@@ -2,6 +2,7 @@
 component tests, which drive it through the gateway)."""
 
 import base64
+import math
 import struct
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -43,6 +44,17 @@ def test_embeddings_are_deterministic_unit_vectors() -> None:
     assert a == b
     assert embedding("other", 64) != a
     assert abs(sum(x * x for x in a) - 1) < 1e-9
+
+
+@pytest.mark.parametrize(("a", "b"), [(0, 10), (0, 30), (45, 50), (-20, 20)])
+def test_crafted_angle_embeddings_have_the_chosen_similarity(a: float, b: float) -> None:
+    x = embedding(f"@angle:{a} whatever", 8)
+    y = embedding(f"@angle:{b} something else", 8)
+    assert len(x) == 8
+    assert sum(p * q for p, q in zip(x, y, strict=True)) == pytest.approx(
+        math.cos(math.radians(b - a))
+    )
+    assert embedding("@angle:x", 8) != [1.0, 0.0, *([0.0] * 6)]  # not a valid angle: hashed
 
 
 @pytest.fixture

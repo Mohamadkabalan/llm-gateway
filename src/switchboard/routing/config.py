@@ -5,8 +5,8 @@ silently ignored setting. Durations accept ``250ms``, ``2s``, ``5m``, ``1h`` or 
 number of seconds. Cross-references (alias → model → provider) are checked in
 ``switchboard.routing.loader``, which can report YAML line numbers.
 
-Later phases extend this schema with caching and guardrails (PLAN.md §4). The full
-reference is ``docs/ROUTING.md``.
+Later phases extend this schema with guardrails (PLAN.md §4). The full reference is
+``docs/ROUTING.md``; caching is described in ``docs/CACHING.md``.
 """
 
 import re
@@ -253,6 +253,51 @@ class HedgePolicy(StrictModel):
     )
 
 
+class CacheScope(StrEnum):
+    TEAM = "team"
+    KEY = "key"
+    GLOBAL = "global"
+
+
+class ExactCachePolicy(StrictModel):
+    """Identical requests (after normalization) are answered from Redis."""
+
+    ttl: Duration = 3600.0
+
+
+class SemanticCachePolicy(StrictModel):
+    """Requests whose context matches exactly and whose final user turn is close in
+    meaning are answered from pgvector (PLAN.md §6). Off unless configured."""
+
+    embedding: str = Field(description="The embedding alias or model for the final user turn.")
+    threshold: float = Field(
+        default=0.95, gt=0, le=1, description="Minimum cosine similarity for a hit."
+    )
+    ttl: Duration = 86400.0
+    lookup_timeout: Duration = Field(
+        default=2.0, description="Embedding plus search; past it the request is a miss."
+    )
+
+
+class CachePolicy(StrictModel):
+    """A route's cache. ``cache: {}`` (neither tier) turns caching off, which is how a
+    rule disables the cache of the alias it routes to."""
+
+    scope: CacheScope = Field(
+        default=CacheScope.TEAM,
+        description="Who shares entries: team (default), key, or global (every team).",
+    )
+    exact: ExactCachePolicy | None = None
+    semantic: SemanticCachePolicy | None = None
+    cache_tool_calls: bool = Field(
+        default=False, description="Also cache answers that end in tool calls."
+    )
+
+    @property
+    def enabled(self) -> bool:
+        return self.exact is not None or self.semantic is not None
+
+
 class RouteSpec(StrictModel):
     """Where requests go: an alias, or the inline ``use`` of a rule."""
 
@@ -261,6 +306,7 @@ class RouteSpec(StrictModel):
     fallbacks: list[str] = Field(default_factory=list)
     hedge: HedgePolicy | None = None
     fallback_on_refusal: bool = False
+    cache: CachePolicy | None = None
 
 
 class AliasConfig(RouteSpec):
@@ -304,7 +350,8 @@ class RuleMatch(StrictModel):
 
 class RuleAction(StrictModel):
     """Either ``alias`` or an inline route (``targets`` and optionally ``fallbacks``,
-    ``sticky``, ``hedge``, ``fallback_on_refusal``)."""
+    ``sticky``, ``hedge``, ``fallback_on_refusal``). ``cache`` works with both: with an
+    alias it replaces the alias's cache policy."""
 
     alias: str | None = None
     targets: list[Target] | None = Field(default=None, min_length=1)
@@ -312,6 +359,7 @@ class RuleAction(StrictModel):
     fallbacks: list[str] | None = None
     hedge: HedgePolicy | None = None
     fallback_on_refusal: bool | None = None
+    cache: CachePolicy | None = None
 
     @model_validator(mode="after")
     def _alias_xor_targets(self) -> Self:
@@ -336,6 +384,7 @@ class RuleAction(StrictModel):
             fallbacks=self.fallbacks or [],
             hedge=self.hedge,
             fallback_on_refusal=bool(self.fallback_on_refusal),
+            cache=self.cache,
         )
 
 

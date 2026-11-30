@@ -7,7 +7,9 @@ never be the bottleneck; the direct baseline run checks that it isn't.
 
 import base64
 import hashlib
+import math
 import random
+import re
 import struct
 from typing import Any
 
@@ -197,8 +199,20 @@ def error_frame(message: str) -> bytes:
     return b"data: " + error_body(message, "server_error", None) + b"\n\n"
 
 
+_ANGLE_RE = re.compile(r"^@angle:(-?\d+(?:\.\d+)?)(?:\s|$)")
+
+
 def embedding(text: str, dimensions: int) -> list[float]:
-    """Deterministic unit vector derived from the text (same text → same vector)."""
+    """Deterministic unit vector derived from the text (same text → same vector).
+
+    Crafted vectors for tests: text starting with ``@angle:<degrees>`` embeds as the unit
+    vector at that angle in the plane of the first two axes, so two such texts have
+    cosine similarity ``cos(a - b)`` whatever follows the prefix (``@angle:0`` and
+    ``@angle:10`` → 0.985; ``@angle:0`` and ``@angle:30`` → 0.866).
+    """
+    if (match := _ANGLE_RE.match(text)) is not None and dimensions >= 2:
+        radians = math.radians(float(match.group(1)))
+        return [math.cos(radians), math.sin(radians), *([0.0] * (dimensions - 2))]
     rng = random.Random(hashlib.sha256(text.encode()).digest())  # noqa: S311 (not crypto)
     vector = [rng.gauss(0, 1) for _ in range(dimensions)]
     norm = sum(x * x for x in vector) ** 0.5 or 1.0
