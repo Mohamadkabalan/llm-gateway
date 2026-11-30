@@ -1,0 +1,280 @@
+# Grafana-managed alert rules for Switchboard (PLAN.md §10), provisioned at startup.
+# They show under Alerting in Grafana; route them with a contact point of your own
+# (Alerting > Contact points). Thresholds are starting points, not measured ones.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: switchboard
+    folder: Switchboard
+    interval: 1m
+    rules:
+      - uid: sb-gateway-down
+        title: Gateway replica down
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'sum(up{job="switchboard-gateway"})'
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+        noDataState: Alerting
+        execErrState: Error
+        for: 1m
+        labels: { severity: critical, service: switchboard }
+        annotations:
+          summary: 'No gateway replica is being scraped.'
+          description: 'Prometheus sees no healthy switchboard-gateway target. Check `make ps` and the gateway logs.'
+
+      - uid: sb-error-rate
+        title: High 5xx rate
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'sum(rate(switchboard_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(switchboard_requests_total[5m])), 1e-9)'
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.05] }
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels: { severity: critical, service: switchboard }
+        annotations:
+          summary: 'More than 5% of requests failed with a 5xx for 5 minutes.'
+          description: 'The gateway could not serve these requests: every candidate failed or was skipped. See the reliability dashboard.'
+
+      - uid: sb-breaker-open
+        title: Circuit breaker open
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'max by (model) (switchboard_breaker_state)'
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [1.5] }
+        noDataState: OK
+        execErrState: Error
+        for: 1m
+        labels: { severity: warning, service: switchboard }
+        annotations:
+          summary: 'The circuit breaker for {{ $labels.model }} is open.'
+          description: 'Requests skip this model and fall back. It closes again after cooldown if half-open probes succeed.'
+
+      - uid: sb-overhead-p99
+        title: Gateway overhead above target
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'histogram_quantile(0.99, sum by (le) (rate(switchboard_gateway_overhead_seconds_bucket{phase="pre_upstream"}[5m])))'
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.025] }
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        labels: { severity: warning, service: switchboard }
+        annotations:
+          summary: 'p99 time from request received to upstream request sent is above 25 ms.'
+          description: 'The gateway itself is slow (PLAN.md §0.1 target). Check CPU, in-flight streams and Redis latency on the internals dashboard.'
+
+      - uid: sb-usage-dropped
+        title: Usage events dropped
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'sum(increase(switchboard_usage_events_dropped_total[5m]))'
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels: { severity: critical, service: switchboard }
+        annotations:
+          summary: 'Usage events were dropped: the ledger is missing rows.'
+          description: 'The usage queue was full, usually because Postgres has been unavailable for a while. Budgets are unaffected; the ledger is incomplete.'
+
+      - uid: sb-usage-backlog
+        title: Usage queue backing up
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'max(switchboard_usage_queue_depth)'
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [5000] }
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels: { severity: warning, service: switchboard }
+        annotations:
+          summary: 'More than 5,000 usage events are waiting to be written.'
+          description: 'Postgres is slow or down. At 10,000 the queue drops events.'
+
+      - uid: sb-budget-soft
+        title: Soft budget reached
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'sum by (scope) (increase(switchboard_budget_alerts_total[10m]))'
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels: { severity: warning, service: switchboard }
+        annotations:
+          summary: 'A {{ $labels.scope }} reached its soft monthly budget.'
+          description: 'Fires once per key or team and month. The ledger''s budget_alerts table and the webhook name which one.'
+
+      - uid: sb-budget-hard-near
+        title: Team near its hard budget
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'max by (team) (switchboard_budget_utilization_ratio)'
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.9] }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels: { severity: warning, service: switchboard }
+        annotations:
+          summary: 'Team {{ $labels.team }} has spent over 90% of its hard monthly budget.'
+          description: 'At 100% its requests get 429 insufficient_quota until next month or until an admin raises the budget.'
+
+      - uid: sb-degraded
+        title: Running degraded
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'sum by (subsystem) (rate(switchboard_degraded_total[5m]))'
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels: { severity: warning, service: switchboard }
+        annotations:
+          summary: 'Requests are being served with {{ $labels.subsystem }} degraded.'
+          description: 'Redis or Postgres is unavailable: limits fail open, the cache is bypassed, or stale keys are served. See ADR-0004.'
+
+      - uid: sb-config-reload-failed
+        title: Routing config reload failed
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'sum(increase(switchboard_config_reloads_total{result="error"}[10m]))'
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels: { severity: warning, service: switchboard }
+        annotations:
+          summary: 'An edit to config/routing.yaml was rejected; the gateway keeps the previous config.'
+          description: 'The gateway log (config.reload_failed) lists every problem with its line number.'

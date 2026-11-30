@@ -23,6 +23,7 @@ from switchboard.api.responder import ChatResponder
 from switchboard.api.tags import request_tags
 from switchboard.cache import DISABLED, parse_cache_control
 from switchboard.cache.embedder import Embedder
+from switchboard.observability.tracing import TRACER
 from switchboard.routing.config import ModelKind
 from switchboard.routing.table import ModelTarget, RouteRequest
 from switchboard.schemas.chat import ChatRequest
@@ -37,7 +38,8 @@ RESERVATION_MARGIN_S = 60.0  # how long past the request deadline a reservation 
 @router.post("/v1/chat/completions")
 async def chat_completions(request: Request) -> Response:
     state = get_state(request)
-    key = await authenticate(request, state.keys)
+    with TRACER.start_as_current_span("auth"):
+        key = await authenticate(request, state.keys)
     snapshot = state.config.current  # this request keeps it, even across a reload
     ledger = open_ledger(state, request, key, endpoint="chat")
     with recorded(ledger):
@@ -59,14 +61,19 @@ async def chat_completions(request: Request) -> Response:
             tags=key.tags | tags,
             sticky_subject=str(key.key_id),
         )
-        plan = snapshot.table.plan(route_request)
+        with TRACER.start_as_current_span("route") as span:
+            plan = snapshot.table.plan(route_request)
+            span.set_attribute("switchboard.route", plan.route or plan.requested)
+            if plan.rule:
+                span.set_attribute("switchboard.rule", plan.rule)
         primary = plan.primary
-        await ledger.admit(
-            plan,
-            route_request.prompt_tokens,
-            output_estimate(chat.output_limit, primary),
-            hold_s=primary.timeouts.total + RESERVATION_MARGIN_S,
-        )
+        with TRACER.start_as_current_span("admission"):
+            await ledger.admit(
+                plan,
+                route_request.prompt_tokens,
+                output_estimate(chat.output_limit, primary),
+                hold_s=primary.timeouts.total + RESERVATION_MARGIN_S,
+            )
 
     scope_state = request.scope["state"]
     lookup = DISABLED
@@ -85,7 +92,11 @@ async def chat_completions(request: Request) -> Response:
             on_usage=charge,
         )
         control = parse_cache_control(request.headers.get("cache-control"))
-        lookup = await state.cache.lookup(chat, plan, key, control, embed)
+        with TRACER.start_as_current_span("cache.lookup") as span:
+            lookup = await state.cache.lookup(chat, plan, key, control, embed)
+            span.set_attribute("switchboard.cache", lookup.status.value)
+            if lookup.similarity is not None:
+                span.set_attribute("switchboard.cache.similarity", lookup.similarity)
         if lookup.hit is not None:
             return CachedResponder(
                 chat=chat,

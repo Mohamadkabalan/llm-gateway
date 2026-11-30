@@ -267,8 +267,8 @@ ask "@angle:30 Paris next week?"         # MISS (cos 30° ≈ 0.866 < 0.95)
 - **Thresholds are not tuned.** `0.95` is a conservative starting point, not a measured
   one. The right value depends on the embedding model and the traffic, so watch
   `switchboard_cache_semantic_similarity` before lowering it.
-- **No cache-wide invalidation.** There is no admin endpoint to purge entries yet
-  (Phase 6). For now, wait out the TTL, use `Cache-Control: no-cache` to refresh one
-  entry, or delete `sb:cache:*` keys and `semantic_cache` rows directly.
+- **Purging is by team or all.** `POST /admin/api/cache/purge` ([ADMIN.md](ADMIN.md))
+  deletes one team's entries or every entry, per tier. To refresh a single entry, send
+  the request again with `Cache-Control: no-cache`.
 - **Per-process fallback stores.** These are used only without Redis or Postgres. They
   are bounded, but they are not shared between replicas.

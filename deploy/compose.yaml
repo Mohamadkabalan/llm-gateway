@@ -23,6 +23,9 @@ services:
       # Budget alerts go to the fake provider's webhook sink locally; set your own
       # (Slack-compatible) URL in .env to receive them.
       SWITCHBOARD_ALERT_WEBHOOK_URL: ${SWITCHBOARD_ALERT_WEBHOOK_URL:-http://fake-provider:8000/_webhook}
+      # Traces to Tempo. Every request is traced locally; production defaults to 10%.
+      SWITCHBOARD_OTLP_ENDPOINT: ${SWITCHBOARD_OTLP_ENDPOINT:-http://tempo:4318}
+      SWITCHBOARD_TRACE_SAMPLE_RATIO: ${SWITCHBOARD_TRACE_SAMPLE_RATIO:-1.0}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     ports:
@@ -51,16 +54,68 @@ services:
         switchboard migrate
         switchboard ensure-key --team demo --name local --secret-env SWITCHBOARD_DEMO_KEY \
           --team-budget 5 --team-soft-budget 4
+        switchboard ensure-admin --username admin --password-env SWITCHBOARD_ADMIN_PASSWORD
     environment:
       SWITCHBOARD_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       SWITCHBOARD_KEY_PEPPER: ${SWITCHBOARD_KEY_PEPPER:?run `make secrets` to create .env}
       SWITCHBOARD_DEMO_KEY: ${SWITCHBOARD_DEMO_KEY:?run `make secrets` to create .env}
+      SWITCHBOARD_ADMIN_PASSWORD: ${SWITCHBOARD_ADMIN_PASSWORD:?run `make secrets` to create .env}
     depends_on:
       postgres: { condition: service_healthy }
     restart: "no"
     security_opt: ["no-new-privileges:true"]
     read_only: true
     cap_drop: [ALL]   # > SWITCHBOARD_SHUTDOWN_GRACE_SECONDS (25s) so streams can drain
+
+  # The admin API (control plane), same image. Browsers never reach it: the admin UI's
+  # server proxies to it on the internal network. It is published on loopback only for
+  # the integration tests and curl.
+  admin:
+    <<: *hardening
+    image: switchboard/gateway:dev
+    pull_policy: never   # built by the gateway service
+    command: ["serve-admin"]
+    environment:
+      SWITCHBOARD_REDIS_URL: redis://redis:6379/0
+      SWITCHBOARD_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      SWITCHBOARD_KEY_PEPPER: ${SWITCHBOARD_KEY_PEPPER:?run `make secrets` to create .env}
+      SWITCHBOARD_LOG_LEVEL: ${SWITCHBOARD_LOG_LEVEL:-info}
+      SWITCHBOARD_LOG_FORMAT: ${SWITCHBOARD_LOG_FORMAT:-json}
+      SWITCHBOARD_ADMIN_ORIGINS: '["http://127.0.0.1:${SB_ADMIN_UI_PORT:-7081}","http://localhost:${SB_ADMIN_UI_PORT:-7081}"]'
+      SWITCHBOARD_GRAFANA_URL: http://127.0.0.1:${SB_GRAFANA_PORT:-7300}
+    ports:
+      - "127.0.0.1:${SB_ADMIN_API_PORT:-7082}:8081"
+    volumes:
+      - ../config:/app/config:ro
+    depends_on:
+      setup: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/ready', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # The admin UI (Next.js). The only admin surface a browser reaches; its server proxies
+  # /admin/api/* to the admin API on the internal network.
+  admin-ui:
+    <<: *hardening
+    build:
+      context: ../web/admin
+    image: switchboard/admin-ui:dev
+    environment:
+      ADMIN_API_URL: http://admin:8081
+    ports:
+      - "127.0.0.1:${SB_ADMIN_UI_PORT:-7081}:3000"
+    depends_on:
+      admin: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
 
   # The fake provider ships in the gateway image. The `fake` alias routes to it, so the
   # stack answers real OpenAI SDK calls with no provider keys.
@@ -136,6 +191,9 @@ services:
     <<: *hardening
     image: grafana/tempo:3.1.1
     command: ["-target=all", "-config.file=/etc/tempo.yaml"]
+    ports:
+      # Query API, published (loopback only) so the integration tests can fetch traces.
+      - "127.0.0.1:${SB_TEMPO_PORT:-7320}:3200"
     volumes:
       - ./tempo/tempo.yaml:/etc/tempo.yaml:ro
       - tempodata:/var/tempo
@@ -150,6 +208,10 @@ services:
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
+      # For the ledger datasource (provisioning/datasources/datasources.yaml).
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
     ports:
       - "127.0.0.1:${SB_GRAFANA_PORT:-7300}:3000"
     volumes:

@@ -41,6 +41,7 @@ def open_ledger(
         tags=key.tags,
         end_user=None,
         received_at=scope_state["received_at"],
+        trace_id=scope_state.get("trace_id"),
     )
 
 

@@ -4,7 +4,8 @@
 table and one adapter per enabled provider. A request reads it once and keeps it, so
 requests in flight finish on the config they started with.
 
-A reload (file watch, ``SIGHUP``) runs parse → validate → build → swap:
+A reload (file watch, ``SIGHUP``, or the admin API over the Redis channel
+``sb:chan:config``) runs parse → validate → build → swap:
 
 * an invalid file changes nothing: every problem is logged, and
   ``switchboard_config_reloads_total{result="error"}`` is incremented;
@@ -20,17 +21,26 @@ bind mounts that drop inotify events, file systems with one-second timestamps (w
 two saves in the same second look like one), and Kubernetes ConfigMaps, which swap a
 symlink instead of writing the file. Each change is reloaded once, so a broken file
 logs its errors once, not every second.
+
+With Redis, each replica also reports itself every ``REPORT_SECONDS`` under
+``sb:replica:<id>`` (its config version, providers, and the last reload with its
+errors), so the admin API can show every replica's config without asking them.
 """
 
 import asyncio
 import hashlib
 import os
 import signal
+import socket
+import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
+import orjson
 import structlog
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from switchboard.observability.metrics import CONFIG_INFO, CONFIG_RELOADS
 from switchboard.providers.base import ProviderAdapter
@@ -42,6 +52,19 @@ from switchboard.routing.table import RoutingTable
 
 _log = structlog.get_logger("switchboard.reload")
 _RETIRE_MARGIN = 5.0
+CONFIG_CHANNEL = "sb:chan:config"  # any message: reload from the file now
+REPLICA_PREFIX = "sb:replica:"
+REPORT_SECONDS = 15.0
+_REPORT_TTL = 60  # a replica that stops reporting disappears after this
+_RECONNECT_DELAY = 1.0
+
+
+@dataclass(frozen=True, slots=True)
+class ReloadRecord:
+    trigger: str
+    result: str  # success | unchanged | error
+    at: float  # Unix time
+    problems: tuple[str, ...] = field(default=())
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +99,11 @@ class ConfigManager:
         self._closing: set[asyncio.Task[None]] = set()
         self._background: set[asyncio.Task[str]] = set()
         self._watcher: asyncio.Task[None] | None = None
+        self._followers: list[asyncio.Task[None]] = []
         self._signal_installed = False
+        self.replica_id = f"{socket.gethostname()}:{os.getpid()}"
+        self.started_at = time.time()
+        self.last_reload: ReloadRecord | None = None
         self.current = self._build(loaded, None)
         _publish_version(loaded.version)
 
@@ -96,6 +123,14 @@ class ConfigManager:
             except (NotImplementedError, RuntimeError, ValueError) as exc:  # not main thread
                 _log.warning("config.signal_unavailable", detail=str(exc))
 
+    def follow(self, redis: Redis) -> None:
+        """Reload when the admin API asks (``sb:chan:config``) and report this replica's
+        config under ``sb:replica:<id>``."""
+        self._followers += [
+            asyncio.create_task(self._listen(redis)),
+            asyncio.create_task(self._report_loop(redis)),
+        ]
+
     def trigger(self, trigger: str) -> None:
         """Schedule a reload; safe to call from a signal handler."""
         task = asyncio.get_running_loop().create_task(self.reload(trigger))
@@ -105,28 +140,30 @@ class ConfigManager:
     async def reload(self, trigger: str) -> str:
         """Reload from the file: ``success``, ``unchanged`` or ``error``."""
         async with self._lock:
-            result = await self._reload(trigger)
+            result, problems = await self._reload(trigger)
         CONFIG_RELOADS.labels(trigger, result).inc()
+        self.last_reload = ReloadRecord(trigger, result, time.time(), problems)
         return result
 
-    async def _reload(self, trigger: str) -> str:
+    async def _reload(self, trigger: str) -> tuple[str, tuple[str, ...]]:
         if self.path is None:
             _log.warning("config.reload_skipped", trigger=trigger, detail="no config file")
-            return "error"
+            return "error", ("no config file",)
         environ = os.environ if self._env is None else self._env
         try:
             loaded = await asyncio.to_thread(load_routing_config, self.path, env=environ)
         except ConfigError as exc:
+            problems = tuple(str(issue) for issue in exc.issues)
             _log.error(
                 "config.reload_failed",
                 trigger=trigger,
                 source=exc.source,
                 kept_version=self.current.version,
-                problems=[str(issue) for issue in exc.issues],
+                problems=list(problems),
             )
-            return "error"
+            return "error", problems
         if loaded.version == self.current.version:
-            return "unchanged"
+            return "unchanged", ()
         old = self.current
         self.current = new = self._build(loaded, old)
         self._retire(old, new)
@@ -146,7 +183,58 @@ class ConfigManager:
                 if old.adapters[n] is not new.adapters[n]
             ),
         )
-        return "success"
+        return "success", ()
+
+    # --- the admin API's view of this replica -------------------------------------------
+
+    def report(self) -> dict[str, object]:
+        loaded = self.current.loaded
+        last = self.last_reload
+        return {
+            "replica": self.replica_id,
+            "version": loaded.version,
+            "source": loaded.source,
+            "pricing_version": loaded.pricing.version if loaded.pricing else None,
+            "providers": sorted(self.current.adapters),
+            "disabled_providers": sorted(loaded.disabled_providers),
+            "started_at": self.started_at,
+            "reported_at": time.time(),
+            "last_reload": None
+            if last is None
+            else {
+                "trigger": last.trigger,
+                "result": last.result,
+                "at": last.at,
+                "problems": list(last.problems),
+            },
+        }
+
+    async def _report_loop(self, redis: Redis) -> None:
+        key = REPLICA_PREFIX + self.replica_id
+        while True:
+            try:
+                await redis.set(key, orjson.dumps(self.report()), ex=_REPORT_TTL)
+            except (RedisError, OSError) as exc:
+                _log.debug("config.report_failed", detail=str(exc))
+            await asyncio.sleep(REPORT_SECONDS)
+
+    async def _listen(self, redis: Redis) -> None:
+        while True:
+            try:
+                async with redis.pubsub() as pubsub:
+                    await pubsub.subscribe(CONFIG_CHANNEL)
+                    async for message in pubsub.listen():
+                        if message.get("type") == "message":
+                            await self.reload("admin")
+                            # report at once, so the admin API sees the result
+                            await redis.set(
+                                REPLICA_PREFIX + self.replica_id,
+                                orjson.dumps(self.report()),
+                                ex=_REPORT_TTL,
+                            )
+            except (RedisError, OSError) as exc:
+                _log.warning("config.channel_lost", detail=str(exc))
+                await asyncio.sleep(_RECONNECT_DELAY)
 
     async def _watch(self, path: Path, interval: float) -> None:
         """Reload when the routing file or the pricing file it selects changes."""
@@ -211,6 +299,11 @@ class ConfigManager:
         if self._watcher is not None:
             self._watcher.cancel()
             await asyncio.wait({self._watcher})
+        for follower in self._followers:
+            follower.cancel()
+        if self._followers:
+            await asyncio.wait(self._followers)
+        self._followers.clear()
         for task in list(self._background):
             task.cancel()
         retired = list(self._retired)

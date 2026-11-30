@@ -62,6 +62,28 @@ jobs:
           name: coverage
           path: coverage.xml
 
+  web:
+    name: Admin UI (types, ESLint, tsc, Vitest, build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: node:24.18.0-trixie-slim
+    defaults:
+      run:
+        working-directory: web/admin
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Generated API types match openapi.json
+        run: pnpm types:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
   docker:
     name: Image, compose stack and integration tests
     runs-on: ubuntu-24.04
@@ -98,6 +120,22 @@ jobs:
           make test-integration
       - name: OpenAI TypeScript SDK tool round trip (through the Anthropic translation)
         run: make test-sdk-ts
+      - name: Admin UI end to end (Playwright, against the stack)
+        env:
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble
+        run: |
+          # Runs as root in a throwaway container: the runner is discarded afterwards.
+          docker run --rm --network host \
+            -e CI=1 -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+            -e SWITCHBOARD_ADMIN_PASSWORD="$(grep '^SWITCHBOARD_ADMIN_PASSWORD=' .env | cut -d= -f2-)" \
+            -v "$PWD/web/admin:/work" -w /work "$PLAYWRIGHT_IMAGE" \
+            sh -ec 'corepack enable && pnpm install --frozen-lockfile && pnpm e2e'
+      - name: Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: playwright-report
+          path: web/admin/playwright-report
       - name: Gateway logs
         if: always()
         run: docker compose -f deploy/compose.yaml --env-file .env logs --no-color gateway || true

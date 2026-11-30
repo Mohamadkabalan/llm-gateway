@@ -21,6 +21,7 @@ from switchboard.api.chat import RESERVATION_MARGIN_S
 from switchboard.api.errors import ORJSONResponse, error_response
 from switchboard.api.tags import request_tags
 from switchboard.observability.metrics import REQUEST_DURATION, REQUESTS
+from switchboard.observability.tracing import TRACER, exemplar
 from switchboard.providers.base import EmbeddingResult
 from switchboard.providers.errors import CLIENT_FAULT_KINDS, ErrorKind, ProviderError
 from switchboard.reliability.executor import Committed, ExhaustedError, Run
@@ -36,7 +37,8 @@ router = APIRouter()
 @router.post("/v1/embeddings")
 async def embeddings(request: Request) -> ORJSONResponse:
     state = get_state(request)
-    key = await authenticate(request, state.keys)
+    with TRACER.start_as_current_span("auth"):
+        key = await authenticate(request, state.keys)
     snapshot = state.config.current
     ledger = open_ledger(state, request, key, endpoint="embeddings")
     with recorded(ledger):
@@ -61,11 +63,13 @@ async def embeddings(request: Request) -> ORJSONResponse:
             sticky_subject=str(key.key_id),
             embedding_chars=embedding_request.text_length(),
         )
-        plan = snapshot.table.plan(route_request)
+        with TRACER.start_as_current_span("route"):
+            plan = snapshot.table.plan(route_request)
         total = plan.primary.timeouts.total
-        await ledger.admit(
-            plan, route_request.prompt_tokens, 0, hold_s=total + RESERVATION_MARGIN_S
-        )
+        with TRACER.start_as_current_span("admission"):
+            await ledger.admit(
+                plan, route_request.prompt_tokens, 0, hold_s=total + RESERVATION_MARGIN_S
+            )
 
     scope_state = request.scope["state"]
     run = Run(
@@ -123,7 +127,7 @@ def _reply(
     )
     labels = (plan.route_label, target.provider, target.name)
     REQUEST_DURATION.labels(*labels, "false").observe(
-        time.perf_counter() - scope_state["received_at"]
+        time.perf_counter() - scope_state["received_at"], exemplar()
     )
     headers = {
         "x-switchboard-provider": target.provider,

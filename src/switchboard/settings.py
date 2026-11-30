@@ -82,6 +82,40 @@ class Settings(BaseSettings):
         "semantic-cache reset`. Embedding requests ask for this many dimensions.",
     )
 
+    otlp_endpoint: HttpUrl | None = Field(
+        default=None,
+        description="OTLP/HTTP base URL for traces (e.g. http://tempo:4318); unset: no tracing.",
+    )
+    trace_sample_ratio: float = Field(
+        default=0.1,
+        ge=0,
+        le=1,
+        description="Share of requests traced (parent-based: an incoming traceparent decides).",
+    )
+
+    # --- admin API (`switchboard serve-admin`, PLAN.md §11, §13) ---------------------
+    admin_port: int = Field(default=8081, ge=1, le=65535)
+    admin_origins: list[str] = Field(
+        default=["http://127.0.0.1:7081", "http://localhost:7081"],
+        description="Origins allowed to make admin changes (the admin UI's URL). A JSON "
+        "list in the environment: '[\"https://admin.example.com\"]'.",
+    )
+    admin_cookie_secure: bool = Field(
+        default=True,
+        description="Mark the session cookie Secure. Browsers accept Secure cookies from "
+        "http://localhost and http://127.0.0.1, so this stays on locally too.",
+    )
+    admin_session_idle_seconds: int = Field(default=1800, ge=60, le=86_400)
+    admin_session_max_seconds: int = Field(default=43_200, ge=300, le=604_800)
+    admin_trust_forwarded_for: bool = Field(
+        default=True,
+        description="Take the client address from X-Forwarded-For (set by the admin UI's "
+        "proxy). Only safe because the admin API is not reachable from browsers directly.",
+    )
+    grafana_url: HttpUrl | None = Field(
+        default=None, description="Where the admin UI links traces and dashboards."
+    )
+
     redis_url: RedisDsn | None = None
     database_url: PostgresDsn | None = None
 

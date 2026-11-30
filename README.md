@@ -9,7 +9,7 @@ virtual key. Switchboard does the rest:
 - enforces per-key and per-team budgets and rate limits
 - records cost, tokens and latency for every call
 
-> **Status: Phase 5 (caching).**
+> **Status: Phase 6 (observability and admin console).**
 >
 > - **API.** `/v1/chat/completions`, `/v1/embeddings` and `/v1/models` work end to end
 >   with OpenAI, Anthropic (native Messages API) and Ollama.
@@ -22,9 +22,17 @@ virtual key. Switchboard does the rest:
 > - **Caching.** Routes can answer repeated requests from an exact cache in Redis and,
 >   opt-in, a semantic cache in pgvector. Entries are per team, `Cache-Control` is
 >   honoured, and the ledger records what each hit saved.
+> - **Observability.** OpenTelemetry traces in Tempo, one span per upstream attempt,
+>   linked from metrics (exemplars), logs and ledger rows. Four Grafana dashboards and
+>   ten alert rules are provisioned.
+> - **Admin console.** A Next.js UI over a Python admin API: teams, keys (secret shown
+>   once), budgets, usage with trace links, live routing and circuit breakers, an audit
+>   log.
 > - **Docs.** [docs/ROUTING.md](docs/ROUTING.md) covers routing and reliability,
 >   [docs/ACCOUNTING.md](docs/ACCOUNTING.md) keys, limits, budgets and pricing,
->   [docs/CACHING.md](docs/CACHING.md) the caches, and
+>   [docs/CACHING.md](docs/CACHING.md) the caches,
+>   [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) traces, dashboards and alerts,
+>   [docs/ADMIN.md](docs/ADMIN.md) the admin console, and
 >   [docs/PROVIDERS.md](docs/PROVIDERS.md) what is translated, dropped or refused.
 > - **No keys needed.** The local stack includes a fake provider that speaks both the
 >   OpenAI and Anthropic APIs.
@@ -72,7 +80,12 @@ docker compose -f deploy/compose.yaml --env-file .env exec postgres \
                           FROM usage_events ORDER BY created_at DESC LIMIT 5"
 ```
 
-More keys, with their own limits and budgets:
+The admin console is at <http://127.0.0.1:7081>. Sign in as `admin` with
+`SWITCHBOARD_ADMIN_PASSWORD` from `.env`. Grafana is at <http://127.0.0.1:7300>, with
+the dashboards under *Dashboards → Switchboard*. A request's trace id opens its trace
+from either of them.
+
+From the CLI, more keys with their own limits and budgets:
 
 ```bash
 make team TEAM=research ARGS="--budget 100 --soft-budget 80"
@@ -87,6 +100,9 @@ make install            # dependencies and git hooks
 make lint test          # ruff, mypy --strict, actionlint; unit and component tests
 make test-integration   # the OpenAI Python SDK against the running stack
 make test-sdk-ts        # the OpenAI TypeScript SDK: a tool round trip via the Anthropic path
+make test-ui            # admin UI: generated types, ESLint, tsc, Vitest (needs pnpm)
+make test-e2e           # admin UI end to end with Playwright (in Docker) against the stack
+make dashboards         # regenerate the Grafana dashboards from scripts/grafana_dashboards.py
 make test-live          # real Claude and OpenAI through the gateway (needs keys in .env)
 make bench-quick        # gateway-added latency vs a direct baseline (about 8 min)
 make reload             # reload config/routing.yaml now (edits are also picked up within 1 s)

@@ -10,7 +10,7 @@ datasources:
     editable: false
     jsonData:
       httpMethod: POST
-      # Histogram exemplars carry trace_id (Phase 6): click through from a latency spike.
+      # Histogram exemplars carry trace_id: click through from a latency spike.
       exemplarTraceIdDestinations:
         - name: trace_id
           datasourceUid: tempo
@@ -26,3 +26,21 @@ datasources:
         enabled: true
       tracesToMetrics:
         datasourceUid: prometheus
+
+  # The usage ledger, for the cost dashboard's tables (recent requests link to traces).
+  # Local stack: the application's own role. A production deployment should give
+  # Grafana a read-only role instead (docs/DEPLOY.md, Phase 8).
+  - name: Ledger
+    uid: postgres
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: postgres:5432
+    user: $__env{POSTGRES_USER}
+    editable: false
+    jsonData:
+      database: $__env{POSTGRES_DB}
+      sslmode: disable
+      postgresVersion: 1800
+      timescaledb: false
+    secureJsonData:
+      password: $__env{POSTGRES_PASSWORD}

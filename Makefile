@@ -8,6 +8,11 @@ SB_GATEWAY_PORT ?= 7080
 SB_REDIS_PORT ?= 7379
 SB_POSTGRES_PORT ?= 7432
 SB_FAKE_PORT ?= 7800
+SB_PROMETHEUS_PORT ?= 7090
+SB_GRAFANA_PORT ?= 7300
+SB_TEMPO_PORT ?= 7320
+SB_ADMIN_API_PORT ?= 7082
+SB_ADMIN_UI_PORT ?= 7081
 POSTGRES_USER ?= switchboard
 POSTGRES_PASSWORD ?= switchboard-local-dev
 POSTGRES_DB ?= switchboard
@@ -44,6 +49,10 @@ dev: secrets ## Run the gateway on the host with auto-reload (Postgres/Redis fro
 	uv run --env-file .env uvicorn switchboard.app:app_factory --factory --reload \
 		--host 127.0.0.1 --port $(SB_GATEWAY_PORT) --no-server-header
 
+.PHONY: dashboards
+dashboards: ## Regenerate deploy/grafana/dashboards/*.json from scripts/grafana_dashboards.py
+	uv run python scripts/grafana_dashboards.py
+
 .PHONY: validate-config
 validate-config: ## Validate config/routing.yaml
 	uv run switchboard validate-config config/routing.yaml
@@ -79,6 +88,10 @@ test-integration: secrets ## Tests against the running compose stack (run `make 
 	SB_DATABASE_URL=postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@127.0.0.1:$(SB_POSTGRES_PORT)/$(POSTGRES_DB) \
 	SB_REDIS_URL=redis://127.0.0.1:$(SB_REDIS_PORT)/0 \
 	SB_FAKE_URL=http://127.0.0.1:$(SB_FAKE_PORT) \
+	SB_PROMETHEUS_URL=http://127.0.0.1:$(SB_PROMETHEUS_PORT) \
+	SB_GRAFANA_URL=http://127.0.0.1:$(SB_GRAFANA_PORT) \
+	SB_TEMPO_URL=http://127.0.0.1:$(SB_TEMPO_PORT) \
+	SB_ADMIN_URL=http://127.0.0.1:$(SB_ADMIN_API_PORT) \
 	uv run --env-file .env pytest -m integration
 
 .PHONY: cov
@@ -91,6 +104,27 @@ test-sdk-ts: secrets ## The OpenAI TypeScript SDK against the running stack (run
 	OPENAI_BASE_URL=http://127.0.0.1:$(SB_GATEWAY_PORT)/v1 \
 	OPENAI_API_KEY="$$(grep '^SWITCHBOARD_DEMO_KEY=' .env | cut -d= -f2-)" \
 	node tests/sdk-ts/tool_roundtrip.mjs
+
+PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.65.1-noble
+
+.PHONY: test-ui
+test-ui: ## Admin UI: types fresh, ESLint, tsc, Vitest (needs pnpm)
+	cd web/admin && pnpm install --frozen-lockfile && pnpm types:check && pnpm lint && pnpm typecheck && pnpm test
+
+.PHONY: test-e2e
+test-e2e: secrets ## Admin UI end to end with Playwright (in Docker) against the running stack
+	cd web/admin && pnpm install --frozen-lockfile
+	@# The password is passed through the environment, never echoed.
+	@docker run --rm --network host --user "$$(id -u):$$(id -g)" -e HOME=/tmp \
+		-e SB_ADMIN_UI_URL=http://127.0.0.1:$(SB_ADMIN_UI_PORT) \
+		-e SB_GATEWAY_URL=http://127.0.0.1:$(SB_GATEWAY_PORT) \
+		-e SWITCHBOARD_ADMIN_PASSWORD="$$(grep '^SWITCHBOARD_ADMIN_PASSWORD=' .env | cut -d= -f2-)" \
+		-v "$$PWD/web/admin:/work" -w /work $(PLAYWRIGHT_IMAGE) node_modules/.bin/playwright test
+
+.PHONY: admin-types
+admin-types: ## Regenerate the admin API's OpenAPI schema and the UI's TypeScript types
+	uv run switchboard admin-openapi > web/admin/openapi.json
+	cd web/admin && pnpm types
 
 .PHONY: test-live
 test-live: ## Real Claude and OpenAI through the gateway; keys from .env (well under 1 cent)
@@ -108,6 +142,7 @@ up: secrets ## Build and start the full stack, waiting until every service is he
 	@echo "Gateway:    http://127.0.0.1:$(SB_GATEWAY_PORT)/ready"
 	@echo "Grafana:    http://127.0.0.1:$${SB_GRAFANA_PORT:-7300}"
 	@echo "Prometheus: http://127.0.0.1:$${SB_PROMETHEUS_PORT:-7090}"
+	@echo "Admin UI:   http://127.0.0.1:$${SB_ADMIN_UI_PORT:-7081}  (user admin; password: SWITCHBOARD_ADMIN_PASSWORD in .env)"
 
 .PHONY: down
 down: ## Stop the stack (keeps data volumes)

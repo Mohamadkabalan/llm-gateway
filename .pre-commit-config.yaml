@@ -5,6 +5,8 @@ repos:
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
     hooks:
       - id: check-yaml
+        # pnpm 12 writes its lockfile as two YAML documents; pnpm validates it itself.
+        exclude: ^web/admin/pnpm-lock\.yaml$
       - id: check-toml
       - id: check-json
       # Recorded SSE fixtures are byte-exact: an event stream must end with a blank line.

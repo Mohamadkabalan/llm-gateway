@@ -5,6 +5,7 @@ Exit codes: 0 success, 1 invalid routing config, 2 invalid environment settings,
 """
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -27,6 +28,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("serve", help="run the gateway data plane")
+    commands.add_parser("serve-admin", help="run the admin API (control plane, :8081)")
+    commands.add_parser("admin-openapi", help="print the admin API's OpenAPI schema (JSON)")
     validate = commands.add_parser("validate-config", help="validate a routing config and exit")
     validate.add_argument(
         "path", nargs="?", type=Path, help="config file (default: $SWITCHBOARD_ROUTING_CONFIG)"
@@ -40,6 +43,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(format_settings_error(exc), file=sys.stderr)
         return EXIT_INVALID_SETTINGS
 
+    if args.command == "admin-openapi":
+        return _admin_openapi(settings)
+    if args.command == "serve-admin":
+        return _serve_admin(settings)
     if args.command == "validate-config":
         return _validate_config(args.path or settings.routing_config)
     if args.command in admin_cli.COMMANDS:
@@ -82,6 +89,33 @@ def _serve(settings: Settings) -> int:
     from switchboard.server import serve  # noqa: PLC0415 - keep uvicorn out of other commands
 
     serve(settings, routing)
+    return EXIT_OK
+
+
+def _serve_admin(settings: Settings) -> int:
+    configure_logging(settings.log_level, settings.log_format)
+    import uvicorn  # noqa: PLC0415 - keep uvicorn out of other commands
+
+    from switchboard.admin.app import create_admin_app  # noqa: PLC0415
+
+    uvicorn.run(
+        create_admin_app(settings),
+        host=settings.host,
+        port=settings.admin_port,
+        loop="uvloop",
+        http="httptools",
+        log_config=None,
+        access_log=False,
+        server_header=False,
+        timeout_graceful_shutdown=10,
+    )
+    return EXIT_OK
+
+
+def _admin_openapi(settings: Settings) -> int:
+    from switchboard.admin.app import build_admin_api  # noqa: PLC0415
+
+    print(json.dumps(build_admin_api(settings).openapi(), indent=2, sort_keys=True))
     return EXIT_OK
 
 

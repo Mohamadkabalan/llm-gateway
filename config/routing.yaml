@@ -134,6 +134,10 @@ aliases:
     cache:
       exact: { ttl: 10m }
       semantic: { embedding: fake-embed, threshold: 0.95, ttl: 1h }
+  fake-retry:
+    description: Fake Claude (retried once on failure), then the fake OpenAI model.
+    targets: [{ model: fake-anthropic/fake-claude }]
+    fallbacks: [fake/fake-chat]
   fake-embed:
     targets: [{ model: fake/fake-embed }]
   embed-default:

@@ -32,3 +32,8 @@ bench/results/scratch-*/
 .vscode/
 *.swp
 .DS_Store
+# admin UI (web/admin)
+web/admin/test-results/
+web/admin/playwright-report/
+web/admin/next-env.d.ts
+*.tsbuildinfo

@@ -26,6 +26,7 @@ from switchboard.accounting.ledger import RequestLedger, Served
 from switchboard.cache import CachedAnswer, CacheLookup
 from switchboard.lifecycle import Lifecycle
 from switchboard.observability.metrics import CACHE_HIT_DURATION, CACHE_SAVED, REQUESTS
+from switchboard.observability.tracing import exemplar
 from switchboard.routing.table import RoutePlan, RoutingTable
 from switchboard.schemas.chat import ChatRequest
 from switchboard.schemas.encode import Aggregator, ChunkEncoder
@@ -123,7 +124,7 @@ class CachedResponder(Response):
         REQUESTS.labels(*labels, str(status), outcome, lookup.status.label).inc()
         saved = answer.cost_usd if self._sent else Decimal(0)
         if self._sent:
-            CACHE_HIT_DURATION.labels(lookup.tier).observe(elapsed)
+            CACHE_HIT_DURATION.labels(lookup.tier).observe(elapsed, exemplar())
             if saved:
                 CACHE_SAVED.labels(self._ledger.key.team_name).inc(float(saved))
         cost = self._ledger.finish(

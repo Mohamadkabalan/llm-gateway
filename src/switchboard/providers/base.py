@@ -4,6 +4,8 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from opentelemetry.trace import Span
+
 from switchboard.routing.config import Timeouts
 from switchboard.routing.table import ModelTarget
 from switchboard.schemas.chat import ChatRequest
@@ -34,6 +36,9 @@ class CallContext:
     # Who the request belongs to, for state kept between requests (the thinking
     # sidecar): the team id, so teams never see each other's stored state.
     scope: str = "default"
+    # The attempt's trace span (``observability.tracing``); ended by whoever closes the
+    # attempt: the executor on failure, the stream's ``aclose`` or the embed call.
+    span: Span | None = None
 
 
 @dataclass(frozen=True, slots=True)

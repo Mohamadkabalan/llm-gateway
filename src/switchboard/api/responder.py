@@ -45,6 +45,7 @@ from switchboard.observability.metrics import (
     REQUESTS,
     TTFT,
 )
+from switchboard.observability.tracing import TRACER, end_span, exemplar, fail_span
 from switchboard.providers.base import ProviderAdapter
 from switchboard.providers.errors import CLIENT_FAULT_KINDS, ErrorKind, ProviderError
 from switchboard.reliability.executor import Committed, Executor, ExhaustedError, OpenStream, Run
@@ -137,14 +138,18 @@ class ChatResponder(Response):
             async with asyncio.timeout_at(self._run.deadline):
                 committed = self._committed = await self._open(send)
                 try:
-                    if self._chat.stream:
-                        await self._stream(send, committed)
-                    else:
-                        await self._aggregate(send, committed)
+                    with TRACER.start_as_current_span("stream"):
+                        if self._chat.stream:
+                            await self._stream(send, committed)
+                        else:
+                            await self._aggregate(send, committed)
                 except ProviderError as exc:
                     self._executor.post_commit_failure(committed, exc)
+                    if committed.ctx.span is not None:
+                        fail_span(committed.ctx.span, exc.kind.value, exc.message[:200])
                     raise
                 finally:
+                    self._annotate_attempt(committed)
                     await committed.value.aclose()
         except ExhaustedError as exc:
             await self._fail(send, exc.error)
@@ -258,6 +263,22 @@ class ChatResponder(Response):
             await send(_body(frame, more=False))
         self._finished = True
 
+    def _annotate_attempt(self, committed: Committed[OpenStream]) -> None:
+        """GenAI attributes of the attempt that served the request."""
+        span = committed.ctx.span
+        if span is None or not span.is_recording():
+            return
+        answer = self._answer
+        if answer is not None:
+            span.set_attribute("gen_ai.response.model", answer.model)
+        if self._finish is not None:
+            span.set_attribute("gen_ai.response.finish_reasons", [self._finish.value])
+        if self._usage is not None:
+            span.set_attribute("gen_ai.usage.input_tokens", self._usage.prompt_total)
+            span.set_attribute("gen_ai.usage.output_tokens", self._usage.output)
+        if not self._finished:
+            end_span(span, {"switchboard.outcome": self._outcome})
+
     def _served_by(self) -> ModelTarget:
         """The committed target, else the last one tried, else the primary."""
         if self._committed is not None:
@@ -306,24 +327,28 @@ class ChatResponder(Response):
         labels = (self._plan.route_label, target.provider, target.name)
         cache_label = self._cache.status.label
         REQUESTS.labels(*labels, str(self._status), self._outcome, cache_label).inc()
+        trace_exemplar = exemplar()
         REQUEST_DURATION.labels(*labels, str(self._chat.stream).lower()).observe(
-            now - self._received_at
+            now - self._received_at, trace_exemplar
         )
         first = self._run.first_ctx
         if first is not None and first.timings.upstream_start is not None:
-            OVERHEAD_PRE_UPSTREAM.observe(first.timings.upstream_start - self._received_at)
+            OVERHEAD_PRE_UPSTREAM.observe(
+                first.timings.upstream_start - self._received_at, trace_exemplar
+            )
         overhead_ms: float | None = None
         if first is not None and first.timings.upstream_start is not None:
             overhead_ms = (first.timings.upstream_start - self._received_at) * 1000
         if self._first_token_at is not None:
-            TTFT.labels(*labels).observe(self._first_token_at - self._received_at)
+            TTFT.labels(*labels).observe(self._first_token_at - self._received_at, trace_exemplar)
             committed = self._committed
             read_at = committed.ctx.timings.first_content_read if committed else None
             if read_at is not None:
-                OVERHEAD_FIRST_CHUNK.observe(self._first_token_at - read_at)
+                OVERHEAD_FIRST_CHUNK.observe(self._first_token_at - read_at, trace_exemplar)
                 overhead_ms = (overhead_ms or 0.0) + (self._first_token_at - read_at) * 1000
-        cost = self._ledger.finish(self._served(overhead_ms))
-        self._store_answer()
+        with TRACER.start_as_current_span("settle"):
+            cost = self._ledger.finish(self._served(overhead_ms))
+            self._store_answer()
         self._log_fields.update(self._log_summary(target))
         if cost.usd:
             self._log_fields["cost_usd"] = str(cost.usd)

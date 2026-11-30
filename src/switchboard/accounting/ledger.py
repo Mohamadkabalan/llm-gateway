@@ -84,6 +84,7 @@ class RequestLedger:
         tags: frozenset[str],
         end_user: str | None,
         received_at: float,
+        trace_id: str | None = None,
     ) -> None:
         self.key = key
         self._sink = sink
@@ -96,6 +97,7 @@ class RequestLedger:
         self._tags = sorted(tags)
         self._end_user = end_user
         self._received_at = received_at
+        self._trace_id = trace_id
         self._created_at = datetime.now(UTC)
         self.prompt_tokens = 0
         self.admitted: Admitted | None = None
@@ -225,7 +227,7 @@ class RequestLedger:
                 id=uuid.uuid7(),
                 created_at=self._created_at,
                 request_id=self._request_id,
-                trace_id=None,
+                trace_id=self._trace_id,
                 key_id=self.key.key_id,
                 team_id=self.key.team_id,
                 endpoint=self._endpoint,

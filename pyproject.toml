@@ -8,8 +8,12 @@ license-files = ["LICENSE"]
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "aiohttp>=3.12",
+    "argon2-cffi>=23.1",
     "asyncpg>=0.30",
     "fastapi>=0.150",
+    "opentelemetry-api>=1.30",
+    "opentelemetry-exporter-otlp-proto-http>=1.30",
+    "opentelemetry-sdk>=1.30",
     "orjson>=3.10",
     "prometheus-client>=0.21",
     "pydantic>=2.11",
@@ -79,6 +83,7 @@ ignore = [
 # Tests use seeded RNGs (S311) and small synchronous file writes (ASYNC240) on purpose.
 "tests/**" = ["S101", "S603", "S607", "PLR2004", "S105", "S106", "S311", "ASYNC240"]
 "bench/**" = ["S101", "S603", "S607"]  # a harness that shells out to docker and git by design
+"scripts/grafana_dashboards.py" = ["E501"]  # PromQL and SQL read better unbroken
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"

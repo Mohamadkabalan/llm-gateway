@@ -1,13 +1,14 @@
 """The database commands of the CLI: migrations, teams and keys.
 
 ``switchboard migrate | create-team | create-key | revoke-key | ensure-key |
-semantic-cache reset``. They read
+semantic-cache reset | create-admin | ensure-admin``. They read
 ``SWITCHBOARD_DATABASE_URL`` and ``SWITCHBOARD_KEY_PEPPER`` like the gateway, and
 ``SWITCHBOARD_REDIS_URL`` (optional) to push revocations to running replicas.
 """
 
 import argparse
 import asyncio
+import getpass
 import os
 import sys
 from collections.abc import Awaitable, Callable
@@ -18,6 +19,7 @@ from uuid import UUID
 
 import asyncpg
 
+from switchboard.admin.users import create_admin, ensure_admin
 from switchboard.auth.manage import (
     LimitSettings,
     ManageError,
@@ -33,7 +35,16 @@ from switchboard.storage.migrate import MigrationError, migrate
 EXIT_OK = 0
 EXIT_FAILED = 3
 
-COMMANDS = ("migrate", "create-team", "create-key", "revoke-key", "ensure-key", "semantic-cache")
+COMMANDS = (
+    "migrate",
+    "create-team",
+    "create-key",
+    "revoke-key",
+    "ensure-key",
+    "semantic-cache",
+    "create-admin",
+    "ensure-admin",
+)
 SEMANTIC_MIGRATION = "0002_semantic_cache.sql"
 _MIGRATION_VECTOR = "vector(1536)"
 
@@ -77,6 +88,17 @@ def add_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
     )
     semantic.add_argument("--yes", action="store_true", help="confirm deleting every entry")
 
+    admin = commands.add_parser("create-admin", help="create an admin UI user (argon2id)")
+    admin.add_argument("--username", required=True)
+    admin.add_argument(
+        "--password-env", metavar="VAR", help="read the password from this variable (else ask)"
+    )
+    ensure_admin = commands.add_parser(
+        "ensure-admin", help="create an admin user if missing (idempotent; for local stacks)"
+    )
+    ensure_admin.add_argument("--username", required=True)
+    ensure_admin.add_argument("--password-env", metavar="VAR", required=True)
+
 
 def run(args: argparse.Namespace, settings: Settings) -> int:
     if settings.database_url is None:
@@ -94,6 +116,8 @@ def run(args: argparse.Namespace, settings: Settings) -> int:
         "revoke-key": lambda conn: _revoke_key(conn, args, settings),
         "ensure-key": lambda conn: _ensure_key(conn, args, settings),
         "semantic-cache": lambda conn: _reset_semantic_cache(conn, settings),
+        "create-admin": lambda conn: _create_admin(conn, args),
+        "ensure-admin": lambda conn: _ensure_admin(conn, args),
     }[args.command]
     try:
         asyncio.run(_with_connection(str(settings.database_url), command))
@@ -202,6 +226,29 @@ async def _reset_semantic_cache(
         await conn.execute(ddl)
     dimensions = settings.semantic_cache_dimensions
     print(f"semantic cache reset: empty, {dimensions} dimensions; restart the gateways")
+
+
+def _admin_password(args: argparse.Namespace) -> str:
+    if args.password_env:
+        password = os.environ.get(args.password_env, "")
+        if not password:
+            raise ManageError(f"environment variable {args.password_env} is empty")
+        return password
+    password = getpass.getpass("Password: ")
+    if getpass.getpass("Again: ") != password:
+        raise ManageError("the passwords differ")
+    return password
+
+
+async def _create_admin(conn: asyncpg.Connection[asyncpg.Record], args: argparse.Namespace) -> None:
+    await create_admin(conn, args.username, _admin_password(args))
+    print(f"created admin {args.username.strip().lower()!r}")
+
+
+async def _ensure_admin(conn: asyncpg.Connection[asyncpg.Record], args: argparse.Namespace) -> None:
+    created = await ensure_admin(conn, args.username, _admin_password(args))
+    state = "created" if created else "exists"
+    print(f"admin {args.username.strip().lower()!r} {state}")
 
 
 def _pepper(settings: Settings) -> bytes:

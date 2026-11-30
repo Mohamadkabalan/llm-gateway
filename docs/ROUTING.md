@@ -276,7 +276,10 @@ The config reloads without a restart:
   covers Docker bind mounts, file systems with one-second timestamps, and Kubernetes
   ConfigMaps, which swap a symlink. See [ADR-0013](adr/0013-config-reload-by-content.md).
 - **`SIGHUP`:** `make reload` sends it to every gateway container.
-- **The admin endpoint** comes with the admin API in Phase 6.
+- **The admin console:** **Reload** on the Routing page (`POST /admin/api/routing/reload`)
+  publishes on the Redis channel `sb:chan:config`, and every replica reloads. Each
+  replica reports its config version and its last reload, with any errors, under
+  `sb:replica:<id>`, and the Routing page shows them. See [ADMIN.md](ADMIN.md).
 
 A reload parses, validates, builds a new routing table and swaps it in one step.
 
@@ -289,7 +292,9 @@ A reload parses, validates, builds a new routing table and swaps it in one step.
 - **The active config's hash** is in `/ready` (`config_version`) and in the
   `switchboard_config_info{version}` metric.
 - **Every reload is counted** in `switchboard_config_reloads_total{trigger, result}`,
-  where `result` is `success`, `unchanged` or `error`.
+  where `trigger` is `watch`, `signal` or `admin`, and `result` is `success`,
+  `unchanged` or `error`. A rejected edit fires the *Routing config reload failed*
+  alert ([OBSERVABILITY.md](OBSERVABILITY.md#alert-rules)).
 
 ## Validation
 

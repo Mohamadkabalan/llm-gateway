@@ -1,6 +1,6 @@
 # Switchboard: implementation plan
 
-**Status:** approved 2026-11-27. **Progress:** Phases 0–5 complete. The Phase 1 decision gate (§0.1) is still open: it needs a benchmark run on a quiet machine. Phase notes are in §20. You chose Python, a Next.js admin UI and the repo name `llm-gateway`, and left the other open questions to me; §20 records how I resolved them. Measured results live in `bench/results/` and the ADRs, each with the command that produced it. Every other number in this file is a provider fact (with a source), a config default, or an explicit *target*.
+**Status:** approved 2026-11-27. **Progress:** Phases 0–6 complete. The Phase 1 decision gate (§0.1) is still open: it needs a benchmark run on a quiet machine. Phase notes are in §20. You chose Python, a Next.js admin UI and the repo name `llm-gateway`, and left the other open questions to me; §20 records how I resolved them. Measured results live in `bench/results/` and the ADRs, each with the command that produced it. Every other number in this file is a provider fact (with a source), a config default, or an explicit *target*.
 
 Switchboard is a self-hostable LLM gateway. Apps call one OpenAI-compatible endpoint with a virtual key. The gateway:
 
@@ -1452,3 +1452,69 @@ run that produced them; raw files are in `bench/results/`.
     semantic hit and miss, and the `hit_count`. **It has not run yet:** Docker was not
     reachable from this machine's WSL distro during Phase 5. Run `make up`, then
     `make test-integration`.
+
+### Phase 6 notes (2026-11-30)
+
+- **What the Phase 6 code covers.**
+  - `observability/tracing.py` and the request span in `api/middleware.py` (tracing).
+  - `scripts/grafana_dashboards.py`, which writes the four dashboards, and
+    `deploy/grafana/provisioning/alerting/rules.yaml`.
+  - `admin/`: the admin API.
+  - `migrations/0003_admin.sql`: `admin_users`, `audit_log`, and an index for paging
+    the ledger.
+  - `web/admin`: the Next.js UI.
+  - The references are `docs/OBSERVABILITY.md` and `docs/ADMIN.md`. ADR-0008 covers the
+    thin-client UI and ADR-0010 covers Tempo.
+- **Tracing.**
+  - Export is OTLP over HTTP (no gRPC dependency), batched, with parent-based ratio
+    sampling. It is off without `SWITCHBOARD_OTLP_ENDPOINT`.
+  - Spans: request, auth, route, admission, cache lookup, one per upstream attempt
+    (GenAI attributes, retry, hedge, `first_token`), stream, settle.
+  - The trace id is written to the log line, the ledger row (`trace_id`) and the
+    latency histograms' exemplars.
+  - **FastAPI's own OpenTelemetry is turned off.** It opened a second server span from
+    the request headers (a separate trace), added operation spans, and could configure
+    exporters from `OTEL_*` variables. The gateway's middleware already owns the
+    request span.
+- **Dashboards are generated** by `scripts/grafana_dashboards.py` (`make dashboards`)
+  rather than edited as JSON.
+  - CI checks that the committed files are current, that panel ids and grids are
+    valid, and that every `switchboard_*` metric a panel or alert names exists.
+  - The integration suite runs every panel query through Grafana against the stack.
+  - The Phase 0 process dashboard is folded into *gateway internals*. Grafana 13 keeps
+    a provisioned dashboard whose file went away while it was stopped, so an old
+    volume may still show it. Provisioning now has `disableDeletion: false`.
+- **Admin API (`switchboard serve-admin`).**
+  - argon2id passwords, opaque Redis sessions stored by hash, and login throttling.
+  - CSRF defences on every change: allowed `Origin`, JSON content type, and
+    `X-Switchboard-CSRF`.
+  - An audit row for every change and every sign-in.
+  - camelCase operation ids for the generated TypeScript.
+  - Config reload reaches every replica over `sb:chan:config`. Replicas report their
+    version and last reload under `sb:replica:<id>`, which is how the admin API sees
+    them without calling them.
+  - `ensure-admin` in the compose `setup` creates `admin`, with the password
+    `make secrets` puts in `.env`.
+- **Admin UI (`web/admin`).**
+  - Next.js 16 (App Router; `proxy.ts` is Next 16's name for middleware), TypeScript
+    6 strict, Tailwind 4, small shadcn-style components, Recharts and TanStack Query.
+  - pnpm with a 14-day `minimumReleaseAge`, like `uv`'s cooldown.
+  - TypeScript 6.0, not 7: typescript-eslint supports below 6.1.
+  - **Browser calls go to `/admin/api/*` on the UI's origin** rather than the plan's
+    `/api/*`. The identical path lets one typed client serve server and browser.
+  - The **Prompts** page (§13) arrives with the registry in Phase 7.
+- **Playwright runs in Docker** (`mcr.microsoft.com/playwright`), in `make test-e2e` and
+  CI. The development WSL distro lacks Chromium's system libraries, and installing
+  them needs root.
+- **Acceptance.**
+  - One SDK request through `fake-retry` shows in Prometheus with cost and latency
+    within a scrape or two. Its Tempo trace has both `fake-claude` attempts (the second
+    marked as a retry) and the `fake-chat` fallback. The ledger row and an exemplar
+    carry the same trace id (`tests/integration/test_observability_stack.py`).
+  - Every admin route returns 401 without a session, and every change without the
+    CSRF defences gets 403, checked over every operation in the OpenAPI schema
+    (`tests/unit/test_admin_security.py`).
+  - A key's secret is shown once: in the API (`test_admin_stack.py`) and in the browser
+    (Playwright: sign in, create a key, use it on the gateway, revoke it, refused).
+  - Dashboard JSON is validated in CI (`tests/unit/test_dashboards.py`), and the UI job
+    runs generated types, ESLint, `tsc`, Vitest and the build.

@@ -39,6 +39,7 @@ from switchboard.lifecycle import Lifecycle
 from switchboard.limits.alerts import Alerts
 from switchboard.limits.limiter import Limiter
 from switchboard.observability.logging import configure_logging
+from switchboard.observability.tracing import SERVICE_NAME, configure_tracing, shutdown_tracing
 from switchboard.providers.thinking import MemoryThinkingSidecar, RedisThinkingSidecar
 from switchboard.readiness import NamedProbe, ReadinessChecker
 from switchboard.reliability.breaker import Breakers
@@ -85,6 +86,8 @@ def build_api(
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        endpoint = str(settings.otlp_endpoint) if settings.otlp_endpoint else None
+        tracing = configure_tracing(endpoint, settings.trace_sample_ratio, service=SERVICE_NAME)
         redis = given.redis
         if redis is None and settings.redis_url:
             redis = create_redis(str(settings.redis_url))
@@ -93,10 +96,7 @@ def build_api(
         )
         probes = _probes(settings, redis, pg_pool)
 
-        sidecar = RedisThinkingSidecar(redis) if redis is not None else MemoryThinkingSidecar()
-        breakers = Breakers(redis)
-        config = ConfigManager(routing, path=config_path, sidecar=sidecar, breakers=breakers)
-        config.start(watch_seconds=settings.config_watch_seconds)
+        config, breakers = _start_config(settings, routing, config_path, redis)
 
         services = _Services.start(settings, given, redis=redis, pg_pool=pg_pool)
         cache = _response_cache(settings, redis, pg_pool)
@@ -130,6 +130,8 @@ def build_api(
             await services.aclose()
             await config.aclose()
             await breakers.aclose()
+            if tracing:
+                await asyncio.to_thread(shutdown_tracing)  # flushes queued spans
             if metrics_server is not None:
                 await asyncio.to_thread(metrics_server.shutdown)
                 metrics_server.server_close()
@@ -146,6 +148,16 @@ def build_api(
         title="Switchboard",
         version=__version__,
         lifespan=lifespan,
+        # FastAPI's native OpenTelemetry is off: RequestContextMiddleware owns the request
+        # span (and continues an incoming traceparent), Prometheus has the metrics, and
+        # nothing is configured from OTEL_* variables behind the gateway's back.
+        telemetry={
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "operation_spans": False,
+            "auto_configure": False,
+        },
         # The data plane is OpenAI-compatible; it publishes no docs of its own.
         openapi_url=None,
         docs_url=None,
@@ -241,6 +253,20 @@ class _Services:
             await self.writer.aclose()  # flush the ledger last
 
 
+def _start_config(
+    settings: Settings, routing: LoadedConfig, path: Path | None, redis: Redis | None
+) -> tuple[ConfigManager, Breakers]:
+    """The routing snapshot with its reload triggers: the file watch, SIGHUP and, with
+    Redis, the admin API's reload channel (plus this replica's reports)."""
+    sidecar = RedisThinkingSidecar(redis) if redis is not None else MemoryThinkingSidecar()
+    breakers = Breakers(redis)
+    config = ConfigManager(routing, path=path, sidecar=sidecar, breakers=breakers)
+    config.start(watch_seconds=settings.config_watch_seconds)
+    if redis is not None:
+        config.follow(redis)
+    return config, breakers
+
+
 def _response_cache(
     settings: Settings, redis: Redis | None, pg_pool: asyncpg.Pool[asyncpg.Record] | None
 ) -> ResponseCache:
@@ -309,6 +335,8 @@ def _log_startup(
         config_source=routing.source,
         config_version=routing.version,
         pricing_version=routing.pricing.version if routing.pricing else None,
+        tracing=str(settings.otlp_endpoint) if settings.otlp_endpoint else None,
+        trace_sample_ratio=settings.trace_sample_ratio if settings.otlp_endpoint else None,
         providers=sorted(config.current.adapters),
         disabled_providers=sorted(routing.disabled_providers),
         port=settings.port,

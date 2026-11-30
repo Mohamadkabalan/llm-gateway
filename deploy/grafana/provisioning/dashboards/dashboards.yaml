@@ -4,7 +4,9 @@ providers:
   - name: switchboard
     folder: Switchboard
     type: file
-    disableDeletion: true
+    # Removing a file removes its dashboard. allowUiUpdates: false keeps the files the
+    # source of truth (scripts/grafana_dashboards.py writes them; `make dashboards`).
+    disableDeletion: false
     allowUiUpdates: false
     updateIntervalSeconds: 30
     options:

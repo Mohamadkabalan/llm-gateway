@@ -1,0 +1,4 @@
+# pnpm settings for this package (not a multi-package workspace).
+# Supply-chain cooldown, like uv's exclude-newer: only resolve versions that have been
+# public for 14 days (in minutes).
+minimumReleaseAge: 20160

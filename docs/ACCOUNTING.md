@@ -29,6 +29,9 @@ and is sent as `Authorization: Bearer <key>`, which is what the OpenAI SDKs do w
 
 ### Managing keys
 
+The admin console ([ADMIN.md](ADMIN.md)) does all of this in a browser, and records every
+change in the audit log. The CLI remains for scripts and first setup.
+
 ```bash
 make team TEAM=research ARGS="--budget 100 --soft-budget 80 --rpm 600"
 make key TEAM=research NAME=alice ARGS="--budget 10 --tpm 200000 --models smart,fast"

@@ -27,6 +27,8 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequen
 from dataclasses import dataclass, field
 
 import structlog
+from opentelemetry import trace
+from opentelemetry.trace import Span
 
 from switchboard.observability.metrics import (
     ATTEMPTS,
@@ -35,6 +37,7 @@ from switchboard.observability.metrics import (
     RETRIES,
     RETRY_BUDGET_EXHAUSTED,
 )
+from switchboard.observability.tracing import end_span, fail_span, start_attempt
 from switchboard.providers.base import CallContext, EmbeddingResult, ProviderAdapter
 from switchboard.providers.errors import ErrorKind, ProviderError
 from switchboard.reliability.backoff import retry_delay
@@ -68,6 +71,7 @@ class OpenStream:
 
     events: AsyncGenerator[StreamEvent]
     head: list[StreamEvent]
+    span: Span | None = None  # the attempt's span, ended when the stream closes
 
     @property
     def refused(self) -> bool:
@@ -77,7 +81,10 @@ class OpenStream:
         )
 
     async def aclose(self) -> None:
-        await self.events.aclose()
+        try:
+            await self.events.aclose()
+        finally:
+            end_span(self.span)
 
 
 @dataclass(slots=True)
@@ -122,14 +129,27 @@ class Run:
     last_target: ModelTarget | None = None
     hedged: bool = False
 
-    def new_ctx(self, target: ModelTarget) -> CallContext:
+    def new_ctx(
+        self, target: ModelTarget, *, retry: bool = False, hedge: bool = False
+    ) -> CallContext:
         self.upstream_calls += 1
         self.last_target = target
+        operation = "embeddings" if target.kind.value == "embedding" else "chat"
+        span = start_attempt(
+            operation,
+            provider=target.provider,
+            model=target.name,
+            upstream_model=target.upstream_model,
+            attempt=self.upstream_calls,
+            retry=retry or None,
+            hedge=hedge or None,
+        )
         ctx = CallContext(
             request_id=self.request_id,
             timeouts=target.timeouts,
             attempt=self.upstream_calls,
             scope=self.scope,
+            span=span,
         )
         if self.first_ctx is None:
             self.first_ctx = ctx
@@ -166,12 +186,17 @@ class Executor:
         self, run: Run, chat: ChatRequest, adapters: Mapping[str, ProviderAdapter]
     ) -> Committed[OpenStream]:
         async def attempt(target: ModelTarget, ctx: CallContext) -> OpenStream:
-            return await open_stream(adapters[target.provider], chat, target, ctx)
+            stream = await open_stream(adapters[target.provider], chat, target, ctx)
+            stream.span = ctx.span
+            if ctx.span is not None and ctx.span.is_recording():
+                ctx.span.add_event("first_token")
+            return stream
 
         refusal: IsRefusal[OpenStream] | None = (
             _is_refusal if run.plan.fallback_on_refusal else None
         )
         walk = _Walk(self, run, attempt, OpenStream.aclose, refusal)
+        hedge_walk = _Walk(self, run, attempt, OpenStream.aclose, refusal, hedge=True)
         candidates = run.plan.candidates
         hedge = run.plan.hedge
         if hedge is None or len(candidates) < 2:
@@ -185,7 +210,7 @@ class Executor:
             done, _ = await asyncio.wait({primary}, timeout=hedge.after)
             if not done and budget.try_spend():
                 run.hedged = True
-                rest = asyncio.create_task(walk.run(candidates[1:]))
+                rest = asyncio.create_task(hedge_walk.run(candidates[1:]))
                 return await self._race(run, primary, rest)
             if not done:
                 HEDGES.labels(run.plan.route_label, "skipped").inc()
@@ -259,7 +284,9 @@ class Executor:
         async def attempt(target: ModelTarget, ctx: CallContext) -> EmbeddingResult:
             try:
                 async with asyncio.timeout(target.timeouts.first_token):
-                    return await adapters[target.provider].embed(request, target, ctx)
+                    result = await adapters[target.provider].embed(request, target, ctx)
+                end_span(ctx.span, {"gen_ai.usage.input_tokens": result.prompt_tokens})
+                return result
             except TimeoutError:
                 message = f"no response within {target.timeouts.first_token:g}s"
                 raise ProviderError(ErrorKind.TIMEOUT, message) from None
@@ -317,12 +344,15 @@ class _Walk[T]:
         attempt: Attempt[T],
         close: Close[T],
         is_refusal: IsRefusal[T] | None,
+        *,
+        hedge: bool = False,
     ) -> None:
         self._executor = executor
         self._run = run
         self._attempt = attempt
         self._close = close
         self._is_refusal = is_refusal
+        self._hedge = hedge
 
     async def run(  # noqa: PLR0912 (one branch per walk decision)
         self,
@@ -384,16 +414,24 @@ class _Walk[T]:
         while True:
             admission = await executor.breakers.admit(target)
             if admission is Admission.DENY:
+                trace.get_current_span().add_event(
+                    "circuit_open", {"switchboard.model": target.name}
+                )
                 run.log(target, ErrorKind.CIRCUIT_OPEN.value)
                 message = f"circuit open for {target.name}"
                 raise _TargetFailedError(ProviderError(ErrorKind.CIRCUIT_OPEN, message))
             probe = admission is Admission.PROBE
             if retries == 0:
                 executor.retry_budget(target).note_request()
-            ctx = run.new_ctx(target)
+            ctx = run.new_ctx(target, retry=retries > 0, hedge=self._hedge)
             try:
                 value = await self._attempt(target, ctx)
             except ProviderError as error:
+                if ctx.span is not None:
+                    fail_span(ctx.span, error.kind.value, error.message[:200])
+                    if error.status is not None:
+                        ctx.span.set_attribute("http.response.status_code", error.status)
+                    end_span(ctx.span)
                 run.log(target, error.kind.value, error.status)
                 counts = disposition(error).breaker
                 if counts or probe:  # a client-fault answer still shows the target is up
@@ -416,6 +454,7 @@ class _Walk[T]:
                 await asyncio.sleep(delay)
                 continue
             except asyncio.CancelledError:
+                end_span(ctx.span, {"switchboard.outcome": "cancelled"})
                 run.log(target, "cancelled")
                 raise
             executor.breakers.record(target, ok=True, probe=probe)
