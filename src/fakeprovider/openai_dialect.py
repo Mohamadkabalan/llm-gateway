@@ -65,6 +65,9 @@ class StreamFrames:
         word = _WORD_JSON[index % len(_WORD_JSON)]
         return self._prefix + b'{"content":' + word + b"}" + _OPEN_SUFFIX
 
+    def text(self, text: str) -> bytes:
+        return self._prefix + b'{"content":' + orjson.dumps(text) + b"}" + _OPEN_SUFFIX
+
     def refusal(self, text: str) -> bytes:
         return self._prefix + b'{"refusal":' + orjson.dumps(text) + b"}" + _OPEN_SUFFIX
 
@@ -125,6 +128,9 @@ class OpenAIDialect:
             finish = "tool_calls"
         elif c.scenario == "refusal":
             pieces, finish = [frames.refusal(REFUSAL_TEXT)], "stop"
+        elif behavior.text is not None:
+            pieces = [frames.text(t) for t in behavior.text]
+            finish = "length" if c.scenario == "max_tokens" else "stop"
         else:
             pieces = [frames.word(i) for i in range(behavior.chunks)]
             finish = "length" if c.scenario == "max_tokens" else "stop"
@@ -155,7 +161,9 @@ class OpenAIDialect:
         elif c.scenario == "refusal":
             message["refusal"] = REFUSAL_TEXT
         else:
-            message["content"] = text_for(behavior.chunks)
+            message["content"] = (
+                "".join(behavior.text) if behavior.text is not None else text_for(behavior.chunks)
+            )
             finish = "length" if c.scenario == "max_tokens" else "stop"
         choice = {"index": 0, "message": message, "logprobs": None, "finish_reason": finish}
         return {
@@ -173,6 +181,8 @@ def completion_tokens(behavior: Behavior, c: Completion) -> int:
         return len(TOOL_ARGUMENTS) * len(c.tools_called)
     if c.scenario == "refusal":
         return 6
+    if behavior.text is not None:
+        return len(behavior.text)
     return behavior.chunks
 
 

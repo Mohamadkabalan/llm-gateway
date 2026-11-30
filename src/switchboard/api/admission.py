@@ -16,6 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from switchboard.accounting.ledger import RequestLedger
 from switchboard.api.errors import GatewayError
 from switchboard.auth.context import KeyContext
+from switchboard.guardrails.base import GuardrailBlockedError
 from switchboard.limits.limiter import (
     BudgetExceededError,
     LimiterUnavailableError,
@@ -74,6 +75,11 @@ def recorded(ledger: RequestLedger) -> Iterator[None]:
             "Budgets cannot be checked right now; try again shortly.",
             error_type="server_error",
             code="limits_unavailable",
+        ) from None
+    except GuardrailBlockedError as exc:
+        ledger.reject(status="guardrail_blocked", http_status=400, error_type="guardrail_blocked")
+        raise GatewayError(
+            400, str(exc), error_type="invalid_request_error", code="guardrail_blocked"
         ) from None
     except RouteError as exc:
         status = "unavailable" if exc.status >= 500 else "invalid_request"

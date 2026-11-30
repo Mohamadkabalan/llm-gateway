@@ -8,7 +8,8 @@ Validation runs in three passes, and all problems found are reported together:
    mean" hints.
 3. Semantic checks: every alias target, fallback and rule reference exists, each
    model's provider exists, merged policies are consistent, rules are reachable, and
-   required environment variables are set.
+   required environment variables are set. Guardrail plugins are imported and built
+   here, so a bad plugin or option is reported like any other config error.
 
 The result is an immutable ``LoadedConfig`` whose ``version`` is a short hash of the
 file, exposed in ``/ready`` and logs so you can tell which config a process runs.
@@ -20,7 +21,7 @@ import os
 import re
 import types
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
@@ -28,6 +29,8 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from switchboard.accounting.pricing import PriceTable, PricingError, load_pricing
+from switchboard.guardrails.base import Guardrail
+from switchboard.guardrails.registry import build_guardrail
 from switchboard.routing.config import (
     CachePolicy,
     CacheScope,
@@ -98,6 +101,7 @@ class LoadedConfig:
     disabled_providers: frozenset[str] = frozenset()
     pricing: PriceTable | None = None
     pricing_path: Path | None = None
+    guardrails: Mapping[str, Guardrail] = field(default_factory=dict)
 
 
 def load_routing_config(path: Path, *, env: Mapping[str, str] | None = None) -> LoadedConfig:
@@ -132,6 +136,13 @@ def parse_routing_config(
 
     errors, warnings, disabled = _check_semantics(config, environ, lines)
     issues.extend(errors)
+    guardrails: dict[str, Guardrail] = {}
+    for name, guardrail in config.guardrails.items():
+        try:
+            guardrails[name] = build_guardrail(name, guardrail)
+        except ValueError as exc:
+            path: ConfigPath = ("guardrails", name, "plugin")
+            issues.append(ConfigIssue(path, str(exc), _line_for(path, lines)))
     prices, pricing_path, pricing_text = None, None, ""
     if config.pricing is not None:
         pricing_path = (base_dir or Path.cwd()) / config.pricing
@@ -153,6 +164,7 @@ def parse_routing_config(
         disabled_providers=frozenset(disabled),
         pricing=prices,
         pricing_path=pricing_path,
+        guardrails=guardrails,
     )
 
 
@@ -335,6 +347,7 @@ def _check_semantics(
     for name, alias in config.aliases.items():
         checker.check_route(("aliases", name), alias)
     checker.check_rules()
+    checker.check_guardrail_refs()
     return checker.errors, checker.warnings, checker.disabled
 
 
@@ -356,7 +369,7 @@ class _SemanticChecker:
     def check_providers(self) -> None:
         defaults = self.config.defaults
         for name, provider in self.config.providers.items():
-            for field, base, override in (
+            for section, base, override in (
                 ("retry", defaults.retry, provider.retry),
                 ("breaker", defaults.breaker, provider.breaker),
             ):
@@ -364,8 +377,8 @@ class _SemanticChecker:
                     merge_policy(base, override)
                 except ValidationError as exc:
                     self.issue(
-                        ("providers", name, field),
-                        f"effective {field} policy is invalid: {_first_message(exc)}",
+                        ("providers", name, section),
+                        f"effective {section} policy is invalid: {_first_message(exc)}",
                     )
             if not provider.api_key_env or self.env.get(provider.api_key_env):
                 continue
@@ -437,6 +450,28 @@ class _SemanticChecker:
         if route.cache is not None:
             self.check_cache((*base, "cache"), route.cache, kinds)
         return next(iter(kinds)) if len(kinds) == 1 else None
+
+    def check_guardrail_refs(self) -> None:
+        """Every guardrail named in defaults, an alias or a rule is defined."""
+        refs: list[tuple[ConfigPath, list[str]]] = [
+            (("defaults", "guardrails"), self.config.defaults.guardrails)
+        ]
+        refs += [
+            (("aliases", n, "guardrails"), a.guardrails) for n, a in self.config.aliases.items()
+        ]
+        refs += [
+            (("rules", i, "use", "guardrails"), r.use.guardrails or [])
+            for i, r in enumerate(self.config.rules)
+        ]
+        defined = list(self.config.guardrails)
+        for base, names in refs:
+            for j, name in enumerate(names):
+                if name not in self.config.guardrails:
+                    hint = _suggest(name, defined)
+                    self.issue((*base, j), f"unknown guardrail '{name}'" + _did_you_mean(hint))
+        for name, alias in self.config.aliases.items():
+            if alias.guardrails and self._route_kind(alias) is ModelKind.EMBEDDING:
+                self.issue(("aliases", name, "guardrails"), "guardrails apply to chat only")
 
     def check_cache(self, path: ConfigPath, cache: CachePolicy, kinds: set[ModelKind]) -> None:
         if not cache.enabled:

@@ -12,6 +12,7 @@ const LINKS = [
   { href: "/teams", label: "Teams" },
   { href: "/keys", label: "Keys" },
   { href: "/usage", label: "Usage" },
+  { href: "/prompts", label: "Prompts" },
   { href: "/routing", label: "Routing" },
   { href: "/audit", label: "Audit log" },
 ];

@@ -24,6 +24,7 @@ from fakeprovider.app import FakeProvider
 from switchboard.accounting.usage import MemoryUsageSink
 from switchboard.app import Overrides, create_app
 from switchboard.auth.store import MemoryKeyStore
+from switchboard.prompts.store import MemoryPromptStore
 from switchboard.routing import load_routing_config, parse_routing_config
 from tests.conftest import SettingsFactory
 from tests.support import REPO_ROOT, TEST_KEY, TEST_PEPPER, key_store
@@ -62,10 +63,12 @@ def routing_yaml(
     models: str = "",
     aliases: str = "",
     rules: str = "",
+    guardrails: str = "",
 ) -> str:
     """The base test config plus extra YAML lines; ``{fake_url}`` in them is filled in."""
     providers = providers.replace("{fake_url}", fake_url)
     rules = f"rules:\n{rules}" if rules else ""
+    guardrails = f"guardrails:\n{guardrails}" if guardrails else ""
     return f"""\
 version: 1
 {defaults}
@@ -90,6 +93,7 @@ aliases:
     targets: [{{ model: fake/fake-embed }}]
 {aliases}
 {rules}
+{guardrails}
 """
 
 
@@ -136,7 +140,9 @@ def make_stack(make_settings: SettingsFactory, monkeypatch: pytest.MonkeyPatch) 
         models: str = "",
         aliases: str = "",
         rules: str = "",
+        guardrails: str = "",
         config_file: Path | None = None,
+        prompts: MemoryPromptStore | None = None,
         keys: MemoryKeyStore | None = None,
         redis: Redis | None = None,
         priced: bool = False,
@@ -156,6 +162,7 @@ def make_stack(make_settings: SettingsFactory, monkeypatch: pytest.MonkeyPatch) 
                 models=models,
                 aliases=aliases,
                 rules=rules,
+                guardrails=guardrails,
             )
             env = {"FAKE_UPSTREAM_KEY": "sk-upstream-test"}
             if priced:
@@ -174,7 +181,9 @@ def make_stack(make_settings: SettingsFactory, monkeypatch: pytest.MonkeyPatch) 
                 settings["alert_webhook_url"] = f"{fake_url}/_webhook"
             store = keys if keys is not None else key_store()
             usage = MemoryUsageSink()
-            overrides = Overrides(key_store=store, usage_sink=usage, redis=redis)
+            overrides = Overrides(
+                key_store=store, usage_sink=usage, redis=redis, prompt_store=prompts
+            )
             app = create_app(
                 make_settings(**settings), routing, config_path=config_file, overrides=overrides
             )

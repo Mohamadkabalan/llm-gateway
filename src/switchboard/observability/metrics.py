@@ -199,3 +199,18 @@ CACHE_HIT_DURATION = Histogram(
     ["tier"],
     buckets=_OVERHEAD_BUCKETS,
 )
+
+# --- prompts and guardrails (Phase 7) --------------------------------------------------
+
+GUARDRAIL_ACTIONS = Counter(
+    "switchboard_guardrail_actions",
+    "What guardrails did, by guardrail, stage (request, response) and action: rewritten "
+    "(a request changed), redacted (one per match), blocked.",
+    ["guardrail", "stage", "action"],
+)
+PROMPT_RESOLUTIONS = Counter(
+    "switchboard_prompt_resolutions",
+    "Prompt registry lookups by result: rendered (prompt_ref in a chat request), fetched "
+    "(GET /v1/prompts), not_found, invalid_variables, unavailable.",
+    ["result"],
+)

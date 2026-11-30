@@ -24,6 +24,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
+from switchboard.guardrails.base import Guardrail
 from switchboard.routing.capabilities import estimate_prompt_tokens, missing_capabilities
 from switchboard.routing.config import (
     BreakerPolicy,
@@ -77,6 +78,7 @@ class Route:
     hedge: HedgePolicy | None
     fallback_on_refusal: bool
     cache: CachePolicy | None = None
+    guardrails: tuple[str, ...] = ()
 
     @property
     def kind(self) -> ModelKind:
@@ -104,6 +106,7 @@ class RoutePlan:
     keepalive_after: float = 5.0
     skipped: tuple[Skipped, ...] = ()
     cache: CachePolicy | None = None  # None or a policy with no tier: caching off
+    guardrails: tuple[Guardrail, ...] = ()  # defaults, then the route's, in order
 
     @property
     def route_label(self) -> str:
@@ -169,6 +172,8 @@ class RoutingTable:
         self.keepalive_after = config.defaults.keepalive_after
         self._rng = rng or random.Random()  # noqa: S311 (traffic splitting, not crypto)
         self._disabled = frozenset(loaded.disabled_providers)
+        self._guardrails = loaded.guardrails
+        self._default_guardrails = tuple(config.defaults.guardrails)
         self._targets = {
             name: _target(name, model, config) for name, model in config.models.items()
         }
@@ -256,7 +261,14 @@ class RoutingTable:
             keepalive_after=self.keepalive_after,
             skipped=tuple(skipped),
             cache=route.cache if route.cache is not None and route.cache.enabled else None,
+            guardrails=self._guardrails_for(route),
         )
+
+    def _guardrails_for(self, route: Route) -> tuple[Guardrail, ...]:
+        if route.kind is not ModelKind.CHAT:
+            return ()
+        names = dict.fromkeys((*self._default_guardrails, *route.guardrails))  # ordered set
+        return tuple(self._guardrails[name] for name in names)
 
     def _choose(self, route: Route, request: RouteRequest) -> ModelTarget:
         if len(route.targets) == 1:
@@ -284,13 +296,17 @@ class RoutingTable:
             hedge=spec.hedge,
             fallback_on_refusal=spec.fallback_on_refusal,
             cache=spec.cache,
+            guardrails=tuple(spec.guardrails),
         )
 
     def _compile_rule(self, rule: Rule) -> Route:
         if rule.use.alias is not None:
             alias = self._aliases[rule.use.alias]
             if rule.use.cache is not None:  # the rule's cache policy replaces the alias's
-                return dataclasses.replace(alias, cache=rule.use.cache)
+                alias = dataclasses.replace(alias, cache=rule.use.cache)
+            if rule.use.guardrails:  # the rule's guardrails are added to the alias's
+                guardrails = tuple(dict.fromkeys((*alias.guardrails, *rule.use.guardrails)))
+                alias = dataclasses.replace(alias, guardrails=guardrails)
             return alias
         spec = rule.use.route()
         assert spec is not None  # noqa: S101 (RuleAction validation guarantees one form)

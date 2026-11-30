@@ -9,7 +9,7 @@ virtual key. Switchboard does the rest:
 - enforces per-key and per-team budgets and rate limits
 - records cost, tokens and latency for every call
 
-> **Status: Phase 6 (observability and admin console).**
+> **Status: Phase 7 (prompt registry and guardrails).**
 >
 > - **API.** `/v1/chat/completions`, `/v1/embeddings` and `/v1/models` work end to end
 >   with OpenAI, Anthropic (native Messages API) and Ollama.
@@ -28,11 +28,16 @@ virtual key. Switchboard does the rest:
 > - **Admin console.** A Next.js UI over a Python admin API: teams, keys (secret shown
 >   once), budgets, usage with trace links, live routing and circuit breakers, an audit
 >   log.
+> - **Prompts and guardrails.** Versioned prompts with movable labels, rendered by the
+>   gateway (`prompt_ref`) or fetched by clients. Pluggable guardrails, including PII
+>   redaction on requests and streamed answers.
 > - **Docs.** [docs/ROUTING.md](docs/ROUTING.md) covers routing and reliability,
 >   [docs/ACCOUNTING.md](docs/ACCOUNTING.md) keys, limits, budgets and pricing,
 >   [docs/CACHING.md](docs/CACHING.md) the caches,
 >   [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) traces, dashboards and alerts,
->   [docs/ADMIN.md](docs/ADMIN.md) the admin console, and
+>   [docs/ADMIN.md](docs/ADMIN.md) the admin console,
+>   [docs/PROMPTS.md](docs/PROMPTS.md) the prompt registry,
+>   [docs/GUARDRAILS.md](docs/GUARDRAILS.md) guardrails, and
 >   [docs/PROVIDERS.md](docs/PROVIDERS.md) what is translated, dropped or refused.
 > - **No keys needed.** The local stack includes a fake provider that speaks both the
 >   OpenAI and Anthropic APIs.

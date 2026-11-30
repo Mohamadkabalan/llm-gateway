@@ -167,6 +167,9 @@ async def test_semantic_hit_and_miss_around_the_threshold(
     found = await rows(pg, key_id, at_least=3)
     assert [r["cache_status"] for r in found] == ["miss", "semantic_hit", "miss"]
     assert found[1]["saved_usd"] > 0
-    await asyncio.sleep(0.2)  # the hit count is updated in the background
-    hits = await pg.fetchval("SELECT hit_count FROM semantic_cache WHERE scope = $1", scope)
+    for _ in range(30):  # the hit count is updated in the background
+        hits = await pg.fetchval("SELECT hit_count FROM semantic_cache WHERE scope = $1", scope)
+        if hits:
+            break
+        await asyncio.sleep(0.1)
     assert hits == 1

@@ -1,9 +1,11 @@
-"""``POST /v1/chat/completions``: authenticate, validate, route, admit, look up the
-cache, then hand off.
+"""``POST /v1/chat/completions``: authenticate, render a ``prompt_ref``, validate, route,
+run the request guardrails, admit, look up the cache, then hand off.
 
 Everything that can fail cheaply (auth, size, validation, routing, rate limits,
-budgets) fails here with a normal error response, and every refusal after
-authentication is still recorded in the ledger. A cache hit is replayed by
+budgets, a guardrail block) fails here with a normal error response, and every refusal
+after authentication is still recorded in the ledger. Request guardrails run before the
+cache key is computed and before anything is sent upstream, so a redacted value never
+reaches a cache key, a cached answer or a provider. A cache hit is replayed by
 ``CachedResponder``; otherwise the upstream work (retries, fallbacks, streaming) runs
 in ``ChatResponder``, which stores the answer if the route caches.
 """
@@ -19,10 +21,12 @@ from switchboard.api.auth import authenticate
 from switchboard.api.body import read_json
 from switchboard.api.cached import CachedResponder
 from switchboard.api.errors import GatewayError
+from switchboard.api.prompts import apply_prompt_ref
 from switchboard.api.responder import ChatResponder
 from switchboard.api.tags import request_tags
 from switchboard.cache import DISABLED, parse_cache_control
 from switchboard.cache.embedder import Embedder
+from switchboard.guardrails.base import RequestContext, ResponseGuard, check_request
 from switchboard.observability.tracing import TRACER
 from switchboard.routing.config import ModelKind
 from switchboard.routing.table import ModelTarget, RouteRequest
@@ -46,6 +50,10 @@ async def chat_completions(request: Request) -> Response:
         payload = await read_json(request, state.settings.max_request_bytes)
         if isinstance(payload, dict) and isinstance(payload.get("model"), str):
             ledger.describe(requested_model=payload["model"])
+        if isinstance(payload, dict) and "prompt_ref" in payload:
+            prompt = await apply_prompt_ref(payload, state.prompts)
+            if prompt is not None:
+                ledger.prompt = (prompt.name, prompt.version)
         tags = request_tags(request)
         chat = parse_chat_request(payload)
         ledger.describe(
@@ -66,6 +74,15 @@ async def chat_completions(request: Request) -> Response:
             span.set_attribute("switchboard.route", plan.route or plan.requested)
             if plan.rule:
                 span.set_attribute("switchboard.rule", plan.rule)
+        guard_ctx = RequestContext(
+            request_id=request.scope["state"]["request_id"],
+            team=key.team_name,
+            key=key.key_name,
+            route=plan.route or plan.requested,
+        )
+        if plan.guardrails:
+            with TRACER.start_as_current_span("guardrails"):
+                chat = await check_request(plan.guardrails, chat, guard_ctx)
         primary = plan.primary
         with TRACER.start_as_current_span("admission"):
             await ledger.admit(
@@ -76,6 +93,7 @@ async def chat_completions(request: Request) -> Response:
             )
 
     scope_state = request.scope["state"]
+    guard = ResponseGuard.for_request(plan.guardrails, guard_ctx) if plan.guardrails else None
     lookup = DISABLED
     if plan.cache is not None:
 
@@ -107,6 +125,7 @@ async def chat_completions(request: Request) -> Response:
                 received_at=scope_state["received_at"],
                 log_fields=scope_state["log"],
                 ledger=ledger,
+                guard=guard,
             )
     return ChatResponder(
         chat=chat,
@@ -120,6 +139,7 @@ async def chat_completions(request: Request) -> Response:
         log_fields=scope_state["log"],
         ledger=ledger,
         cache=lookup,
+        guard=guard,
     )
 
 

@@ -946,6 +946,35 @@ def internals() -> dict[str, Any]:
         12,
         8,
     )
+    d.add(
+        timeseries(
+            "Guardrail actions / s",
+            [
+                target(
+                    "sum by (guardrail, stage, action) (rate(switchboard_guardrail_actions_total[$__rate_interval]))",
+                    "{{guardrail}} {{stage}} {{action}}",
+                )
+            ],
+            unit="reqps",
+            description="rewritten: a request changed; redacted: one per match; blocked: refused or cut off.",
+        ),
+        12,
+        8,
+    )
+    d.add(
+        timeseries(
+            "Prompt registry lookups / s",
+            [
+                target(
+                    "sum by (result) (rate(switchboard_prompt_resolutions_total[$__rate_interval]))",
+                    "{{result}}",
+                )
+            ],
+            unit="reqps",
+        ),
+        12,
+        8,
+    )
     d.row("Process")
     d.add(
         timeseries(

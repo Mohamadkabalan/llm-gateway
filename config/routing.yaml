@@ -138,6 +138,10 @@ aliases:
     description: Fake Claude (retried once on failure), then the fake OpenAI model.
     targets: [{ model: fake-anthropic/fake-claude }]
     fallbacks: [fake/fake-chat]
+  fake-private:
+    description: The fake provider with PII redaction on requests and answers.
+    targets: [{ model: fake/fake-chat }]
+    guardrails: [pii_redaction]
   fake-embed:
     targets: [{ model: fake/fake-embed }]
   embed-default:
@@ -148,3 +152,10 @@ rules:
   - name: tagged-via-claude
     when: { model: fake, tags_any: [via-claude] }
     use: { alias: fake-claude }
+
+# Guardrails (docs/GUARDRAILS.md) are plugins, enabled per alias (`guardrails: [...]`),
+# per rule (`use: { guardrails: [...] }`) or for every request (`defaults.guardrails`).
+guardrails:
+  pii_redaction:
+    plugin: switchboard.guardrails.pii:PIIRedactor
+    config: { entities: [email, phone], apply_to: [request, response] }

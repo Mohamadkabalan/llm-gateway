@@ -119,6 +119,7 @@ test-e2e: secrets ## Admin UI end to end with Playwright (in Docker) against the
 		-e SB_ADMIN_UI_URL=http://127.0.0.1:$(SB_ADMIN_UI_PORT) \
 		-e SB_GATEWAY_URL=http://127.0.0.1:$(SB_GATEWAY_PORT) \
 		-e SWITCHBOARD_ADMIN_PASSWORD="$$(grep '^SWITCHBOARD_ADMIN_PASSWORD=' .env | cut -d= -f2-)" \
+		-e SWITCHBOARD_DEMO_KEY="$$(grep '^SWITCHBOARD_DEMO_KEY=' .env | cut -d= -f2-)" \
 		-v "$$PWD/web/admin:/work" -w /work $(PLAYWRIGHT_IMAGE) node_modules/.bin/playwright test
 
 .PHONY: admin-types

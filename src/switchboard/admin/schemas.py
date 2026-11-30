@@ -256,6 +256,82 @@ class AuditEntry(Model):
     ip: str | None
 
 
+# --- prompts -------------------------------------------------------------------------------
+
+PromptRole = Literal["system", "developer", "user", "assistant"]
+
+
+class PromptMessage(Model):
+    role: PromptRole
+    content: Annotated[str, StringConstraints(min_length=1, max_length=200_000)]
+
+
+class PromptSummary(Model):
+    name: str
+    description: str | None
+    latest_version: int
+    labels: dict[str, int] = Field(description="label → version")
+    updated_at: datetime = Field(description="When the latest version was created.")
+
+
+class PromptVersionView(Model):
+    version: int
+    messages: list[PromptMessage]
+    variables: list[str]
+    note: str | None
+    created_by: str
+    created_at: datetime
+
+
+class PromptLabel(Model):
+    label: str
+    version: int
+    updated_by: str
+    updated_at: datetime
+
+
+class PromptVersionUsage(Model):
+    version: int
+    requests: int
+    spent_usd: Decimal
+    latency_p50_ms: float | None
+    error_rate: float
+
+
+class PromptDetail(Model):
+    name: str
+    description: str | None
+    created_by: str
+    created_at: datetime
+    labels: list[PromptLabel]
+    versions: list[PromptVersionView] = Field(description="Newest first.")
+    usage: list[PromptVersionUsage] = Field(description="Per version, last 30 days.")
+
+
+class NewPromptVersion(Model):
+    messages: list[PromptMessage] = Field(min_length=1, max_length=100)
+    variables: (
+        list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")]] | None
+    ) = Field(default=None, description="If given, must name exactly the placeholders used.")
+    note: Annotated[str, StringConstraints(max_length=500)] | None = None
+    description: Annotated[str, StringConstraints(max_length=500)] | None = None
+
+
+class CreatedPromptVersion(Model):
+    name: str
+    version: int
+
+
+class LabelMove(Model):
+    version: Annotated[int, Field(ge=1)]
+
+
+class LabelMoved(Model):
+    label: str
+    version: int
+    previous: int | None
+
+
 class UiConfig(Model):
     grafana_url: str | None
     tempo_datasource_uid: str = "tempo"

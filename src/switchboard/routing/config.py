@@ -5,13 +5,13 @@ silently ignored setting. Durations accept ``250ms``, ``2s``, ``5m``, ``1h`` or 
 number of seconds. Cross-references (alias → model → provider) are checked in
 ``switchboard.routing.loader``, which can report YAML line numbers.
 
-Later phases extend this schema with guardrails (PLAN.md §4). The full reference is
-``docs/ROUTING.md``; caching is described in ``docs/CACHING.md``.
+The full reference is ``docs/ROUTING.md``; caching is described in ``docs/CACHING.md``
+and guardrails in ``docs/GUARDRAILS.md``.
 """
 
 import re
 from enum import StrEnum
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, HttpUrl, model_validator
 
@@ -149,11 +149,17 @@ class BreakerOverrides(StrictModel):
     half_open_probes: int | None = Field(default=None, ge=1)
 
 
+GuardrailNames = Annotated[list[str], Field(max_length=16)]
+
+
 class Defaults(StrictModel):
     timeouts: Timeouts = Timeouts()
     retry: RetryPolicy = RetryPolicy()
     breaker: BreakerPolicy = BreakerPolicy()
     keepalive_after: Duration = 5.0
+    guardrails: GuardrailNames = Field(
+        default_factory=list, description="Guardrails applied to every chat request."
+    )
 
 
 class ProviderType(StrEnum):
@@ -307,6 +313,9 @@ class RouteSpec(StrictModel):
     hedge: HedgePolicy | None = None
     fallback_on_refusal: bool = False
     cache: CachePolicy | None = None
+    guardrails: GuardrailNames = Field(
+        default_factory=list, description="Added to defaults.guardrails for this route."
+    )
 
 
 class AliasConfig(RouteSpec):
@@ -350,8 +359,9 @@ class RuleMatch(StrictModel):
 
 class RuleAction(StrictModel):
     """Either ``alias`` or an inline route (``targets`` and optionally ``fallbacks``,
-    ``sticky``, ``hedge``, ``fallback_on_refusal``). ``cache`` works with both: with an
-    alias it replaces the alias's cache policy."""
+    ``sticky``, ``hedge``, ``fallback_on_refusal``). ``cache`` and ``guardrails`` work
+    with both: with an alias, ``cache`` replaces the alias's policy and ``guardrails`` are
+    added to the alias's."""
 
     alias: str | None = None
     targets: list[Target] | None = Field(default=None, min_length=1)
@@ -360,6 +370,7 @@ class RuleAction(StrictModel):
     hedge: HedgePolicy | None = None
     fallback_on_refusal: bool | None = None
     cache: CachePolicy | None = None
+    guardrails: GuardrailNames | None = None
 
     @model_validator(mode="after")
     def _alias_xor_targets(self) -> Self:
@@ -385,7 +396,15 @@ class RuleAction(StrictModel):
             hedge=self.hedge,
             fallback_on_refusal=bool(self.fallback_on_refusal),
             cache=self.cache,
+            guardrails=self.guardrails or [],
         )
+
+
+class GuardrailConfig(StrictModel):
+    """A guardrail plugin: ``module.path:ClassName``, built with ``(name, config)``."""
+
+    plugin: str = Field(pattern=r"^[A-Za-z_][\w.]*:[A-Za-z_]\w*$")
+    config: dict[str, Any] = Field(default_factory=dict)
 
 
 class Rule(StrictModel):
@@ -406,3 +425,4 @@ class RoutingConfig(StrictModel):
     models: dict[str, ModelConfig] = Field(default_factory=dict)
     aliases: dict[Name, AliasConfig] = Field(default_factory=dict)
     rules: list[Rule] = Field(default_factory=list)
+    guardrails: dict[Name, GuardrailConfig] = Field(default_factory=dict)

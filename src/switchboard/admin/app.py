@@ -23,7 +23,7 @@ from redis.asyncio import Redis
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from switchboard import __version__
-from switchboard.admin import routes_auth, routes_ops, routes_teams, routes_usage
+from switchboard.admin import routes_auth, routes_ops, routes_prompts, routes_teams, routes_usage
 from switchboard.admin.context import AdminError, AdminState
 from switchboard.admin.schemas import ErrorBody
 from switchboard.admin.security import CSRF_HEADER, LoginThrottle, Sessions, csrf_problem
@@ -134,7 +134,7 @@ def build_admin_api(settings: Settings, *, state: AdminState | None = None) -> F
             {"status": "ok" if not problems else "unavailable", "problems": problems}, status
         )
 
-    for module in (routes_auth, routes_teams, routes_usage, routes_ops):
+    for module in (routes_auth, routes_teams, routes_usage, routes_prompts, routes_ops):
         api.include_router(module.router)
     return api
 

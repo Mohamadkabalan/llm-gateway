@@ -22,12 +22,16 @@ gives the response the properties PLAN.md §2.1 needs:
 * **Caching.** On a cache miss the answer is collected as it streams; once the request
   is priced, a complete answer is stored under the keys the lookup computed
   (``switchboard.cache``). Hits never reach this class (``api/cached.py``).
+* **Response guardrails.** With a ``ResponseGuard``, every event passes through it before
+  it is encoded or collected, in both modes, so what is sent and what is cached is the
+  filtered answer. A block ends the answer with ``finish_reason: "content_filter"`` and
+  stops reading upstream (``switchboard.guardrails``).
 """
 
 import asyncio
 import time
 import uuid
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Iterable, Mapping, MutableMapping
 
 import orjson
 from starlette.responses import Response
@@ -36,6 +40,7 @@ from starlette.types import Message, Receive, Scope, Send
 from switchboard.accounting.ledger import RequestLedger, Served
 from switchboard.api.errors import error_body
 from switchboard.cache import DISABLED, CacheLookup, answer_to_cache
+from switchboard.guardrails.base import ResponseGuard
 from switchboard.lifecycle import Lifecycle
 from switchboard.observability.metrics import (
     INFLIGHT,
@@ -53,7 +58,7 @@ from switchboard.reliability.idle import idle_guard
 from switchboard.routing.table import ModelTarget, RoutePlan
 from switchboard.schemas.chat import ChatRequest
 from switchboard.schemas.encode import Aggregator, ChunkEncoder, error_frame
-from switchboard.schemas.events import FinishReason, Usage, is_content
+from switchboard.schemas.events import FinishReason, StreamEvent, Usage, is_content
 
 _SSE_HEADERS = (
     (b"content-type", b"text/event-stream; charset=utf-8"),
@@ -81,6 +86,7 @@ class ChatResponder(Response):
         log_fields: MutableMapping[str, object],
         ledger: RequestLedger,
         cache: CacheLookup = DISABLED,
+        guard: ResponseGuard | None = None,
     ) -> None:
         # Starlette's Response.__init__ renders a body up front; this response has none
         # until the upstream call produces it, so only the attributes FastAPI reads are set.
@@ -95,6 +101,7 @@ class ChatResponder(Response):
         self._log_fields = log_fields
         self._ledger = ledger
         self._cache = cache
+        self._guard = guard
         self._answer: Aggregator | None = None  # the full answer, when it may be cached
         self._output_chars = 0
         self._completion_id = f"chatcmpl-{uuid.uuid7().hex}"
@@ -187,6 +194,14 @@ class ChatResponder(Response):
             await send(_body(_PING))
             await asyncio.sleep(self._plan.keepalive_after)
 
+    def _guarded(self, event: StreamEvent) -> Iterable[StreamEvent]:
+        guard = self._guard
+        return (event,) if guard is None else guard.apply(event)
+
+    @property
+    def _blocked(self) -> bool:
+        return self._guard is not None and self._guard.blocked_by is not None
+
     async def _stream(self, send: Send, committed: Committed[OpenStream]) -> None:
         stream = committed.value
         encoder = ChunkEncoder(
@@ -202,28 +217,36 @@ class ChatResponder(Response):
                 created=self._created,
                 model=committed.target.upstream_model,
             )
-            for event in stream.head:
-                answer.add(event)
+
+        def encode(event: StreamEvent) -> bytes:
+            frames = []
+            for out in self._guarded(event):
+                if answer is not None:
+                    answer.add(out)
+                if self._first_token_at is None and is_content(out):
+                    self._first_token_at = time.perf_counter()
+                frames.append(encoder.encode(out))
+            return b"".join(frames)
+
         try:
             if not self._started:
                 await send(self._start(200, _SSE_HEADERS))
-            await send(_body(b"".join(encoder.encode(event) for event in stream.head)))
-            if any(is_content(event) for event in stream.head):
-                self._first_token_at = time.perf_counter()
+            await send(_body(b"".join(encode(event) for event in stream.head)))
             idle = committed.target.timeouts.idle
             async with idle_guard(idle, committed.ctx.timings) as watchdog:
                 async for event in stream.events:
-                    if answer is not None:
-                        answer.add(event)
-                    if frame := encoder.encode(event):
+                    if frame := encode(event):
                         watchdog.sending = True
                         await send(_body(frame))
                         watchdog.sent()
+                    if self._blocked:
+                        break  # the answer ended at the block: stop the upstream call
             await send(_body(encoder.end(), more=False))
             self._finished = True
         finally:
             self._usage, self._finish = encoder.usage, encoder.finish_reason
             self._output_chars = encoder.output_chars
+            self._note_block()
 
     async def _aggregate(self, send: Send, committed: Committed[OpenStream]) -> None:
         stream = committed.value
@@ -233,18 +256,27 @@ class ChatResponder(Response):
             model=committed.target.upstream_model,
         )
         for event in stream.head:
-            aggregator.add(event)
+            for out in self._guarded(event):
+                aggregator.add(out)
         try:
             async with idle_guard(committed.target.timeouts.idle, committed.ctx.timings):
                 async for event in stream.events:
-                    aggregator.add(event)
+                    for out in self._guarded(event):
+                        aggregator.add(out)
+                    if self._blocked:
+                        break
         finally:
             self._usage, self._finish = aggregator.usage, aggregator.finish_reason
             self._output_chars = aggregator.output_chars
+            self._note_block()
         body = orjson.dumps(aggregator.result())
         await send(self._start(200, ((b"content-type", _JSON),), len(body)))
         await send(_body(body, more=False))
         self._finished = True
+
+    def _note_block(self) -> None:
+        if self._guard is not None and self._guard.blocked_by is not None:
+            self._log_fields["guardrail_blocked"] = self._guard.blocked_by
 
     async def _fail(self, send: Send, exc: ProviderError) -> None:
         self._error = exc

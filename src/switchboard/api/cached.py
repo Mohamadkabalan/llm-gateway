@@ -24,6 +24,7 @@ from starlette.types import Receive, Scope, Send
 
 from switchboard.accounting.ledger import RequestLedger, Served
 from switchboard.cache import CachedAnswer, CacheLookup
+from switchboard.guardrails.base import ResponseGuard
 from switchboard.lifecycle import Lifecycle
 from switchboard.observability.metrics import CACHE_HIT_DURATION, CACHE_SAVED, REQUESTS
 from switchboard.observability.tracing import exemplar
@@ -50,6 +51,7 @@ class CachedResponder(Response):
         received_at: float,
         log_fields: MutableMapping[str, object],
         ledger: RequestLedger,
+        guard: ResponseGuard | None = None,
     ) -> None:
         assert lookup.hit is not None  # noqa: S101 (only built for hits)
         self.background = None
@@ -63,6 +65,7 @@ class CachedResponder(Response):
         self._received_at = received_at
         self._log_fields = log_fields
         self._ledger = ledger
+        self._guard = guard
         self._sent = False
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -77,6 +80,9 @@ class CachedResponder(Response):
         completion_id = f"chatcmpl-{uuid.uuid7().hex}"
         created = int(time.time())
         events = answer.events()
+        if self._guard is not None:  # answers cached under another guardrail config
+            guard = self._guard
+            events = [out for event in events for out in guard.apply(event)]
         upstream_model = answer.served_model
         if self._chat.stream:
             encoder = ChunkEncoder(

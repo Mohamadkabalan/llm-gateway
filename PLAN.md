@@ -1,6 +1,6 @@
 # Switchboard: implementation plan
 
-**Status:** approved 2026-11-27. **Progress:** Phases 0–6 complete. The Phase 1 decision gate (§0.1) is still open: it needs a benchmark run on a quiet machine. Phase notes are in §20. You chose Python, a Next.js admin UI and the repo name `llm-gateway`, and left the other open questions to me; §20 records how I resolved them. Measured results live in `bench/results/` and the ADRs, each with the command that produced it. Every other number in this file is a provider fact (with a source), a config default, or an explicit *target*.
+**Status:** approved 2026-11-27. **Progress:** Phases 0–7 complete. The Phase 1 decision gate (§0.1) is still open: it needs a benchmark run on a quiet machine. Phase notes are in §20. You chose Python, a Next.js admin UI and the repo name `llm-gateway`, and left the other open questions to me; §20 records how I resolved them. Measured results live in `bench/results/` and the ADRs, each with the command that produced it. Every other number in this file is a provider fact (with a source), a config default, or an explicit *target*.
 
 Switchboard is a self-hostable LLM gateway. Apps call one OpenAI-compatible endpoint with a virtual key. The gateway:
 
@@ -1518,3 +1518,57 @@ run that produced them; raw files are in `bench/results/`.
     (Playwright: sign in, create a key, use it on the gateway, revoke it, refused).
   - Dashboard JSON is validated in CI (`tests/unit/test_dashboards.py`), and the UI job
     runs generated types, ESLint, `tsc`, Vitest and the build.
+
+### Phase 7 notes (2026-11-30)
+
+- **What the Phase 7 code covers.**
+  - `prompts/`: logic-free templates, the store with its caches, and version and label
+    management.
+  - `api/prompts.py`: `GET /v1/prompts/{name}` and `prompt_ref` rendering.
+  - `guardrails/`:
+    - the protocol and `ResponseGuard`;
+    - the `StreamMatcher` holdback engine;
+    - `PIIRedactor` and `Blocklist`;
+    - plugin loading.
+  - `admin/routes_prompts.py`, and the UI's Prompts pages (list, detail, diff, editor).
+  - `migrations/0004_prompts.sql`: the tables, an immutability trigger, and an index for
+    usage per prompt version.
+  - The references are `docs/PROMPTS.md` and `docs/GUARDRAILS.md`.
+- **The guardrail protocol is simpler than §12's sketch.**
+  - `check_request` (async) returns the request, a rewrite or a `Block`.
+  - `response_filter` returns a per-request `ResponseFilter`, whose `feed` and `flush`
+    are synchronous and run per chunk.
+  - Non-streaming answers go through the same filter, so there is no separate
+    `after_response`. Streams and non-streams cannot disagree.
+- **Guardrail lists combine.** A request gets `defaults.guardrails`, then the alias's,
+  then the rule's, deduplicated and in that order. An alias or rule cannot remove a
+  guardrail that defaults apply.
+- **A block in an answer** ends it with `finish_reason: "content_filter"` and stops
+  reading upstream. A block in a request is a 400 `guardrail_blocked` with that ledger
+  status.
+- **Order in the pipeline.**
+  - The steps run: prompt rendering → validation → routing → request guardrails →
+    admission → cache → upstream.
+  - Request guardrails run after routing (the route decides which apply) but before the
+    cache key and the upstream call, as §2 requires.
+  - Cached answers are stored filtered and filtered again on replay.
+- **Labels are cached for 5 s per replica**, and versions until the process exits.
+  This needs no pub/sub, and a label move reaches every replica within 5 s.
+- **Prompts are global, not per team**, and any valid key can read them. The registry
+  is for prompts, not secrets.
+- **Fake provider:** a `text` behaviour sends exact content chunks, so tests choose
+  where a stream splits.
+- **Not built:** payload logging after redaction (§10 `log_payloads`).
+- **Acceptance.**
+  - Pinning versus moving a label is tested at the store level, through the gateway
+    (component), and against Postgres with the 5 s label cache (integration). A pinned
+    request never moves; a labelled one follows the move.
+  - Missing or extra variables give a 400 that names them (`invalid_prompt_variables`).
+  - The PII corpus passes, with the known misses and false positives as explicit tests.
+  - The fake provider receives redacted text (its recorded bodies, component and
+    integration).
+  - Streaming redaction equals whole-text redaction under random chunk splits (a
+    Hypothesis property test, 300 examples), and through the gateway with an address
+    split across three chunks, streaming and not.
+  - Playwright: create a prompt, save version 2, label it, see the diff, fetch it
+    through the gateway.

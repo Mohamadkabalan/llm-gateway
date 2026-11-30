@@ -12,6 +12,7 @@ from switchboard.auth.resolver import KeyResolver
 from switchboard.cache import ResponseCache
 from switchboard.lifecycle import Lifecycle
 from switchboard.limits.limiter import Limiter
+from switchboard.prompts.store import PromptStore
 from switchboard.readiness import ReadinessChecker
 from switchboard.reliability.executor import Executor
 from switchboard.reload import ConfigManager
@@ -29,6 +30,7 @@ class AppState:
     limiter: Limiter | None  # None without Redis: no rate limits or budgets
     usage: UsageSink
     cache: ResponseCache
+    prompts: PromptStore
     redis: Redis | None = None
     pg_pool: asyncpg.Pool[asyncpg.Record] | None = None
 

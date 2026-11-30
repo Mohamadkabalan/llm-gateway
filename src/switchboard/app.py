@@ -23,7 +23,7 @@ from switchboard.accounting.usage import (
     UsageWriter,
     ledger_spend,
 )
-from switchboard.api import chat, embeddings, health, models
+from switchboard.api import chat, embeddings, health, models, prompts
 from switchboard.api.errors import install_error_handlers
 from switchboard.api.middleware import RequestContextMiddleware
 from switchboard.auth.resolver import KeyResolver
@@ -40,6 +40,7 @@ from switchboard.limits.alerts import Alerts
 from switchboard.limits.limiter import Limiter
 from switchboard.observability.logging import configure_logging
 from switchboard.observability.tracing import SERVICE_NAME, configure_tracing, shutdown_tracing
+from switchboard.prompts.store import MemoryPromptStore, PostgresPromptStore, PromptStore
 from switchboard.providers.thinking import MemoryThinkingSidecar, RedisThinkingSidecar
 from switchboard.readiness import NamedProbe, ReadinessChecker
 from switchboard.reliability.breaker import Breakers
@@ -65,6 +66,7 @@ class Overrides:
     key_store: KeyStore | None = None
     usage_sink: UsageSink | None = None
     redis: Redis | None = None
+    prompt_store: PromptStore | None = None
 
 
 def build_api(
@@ -114,6 +116,8 @@ def build_api(
             limiter=services.limiter,
             usage=services.usage,
             cache=cache,
+            prompts=given.prompt_store
+            or (PostgresPromptStore(pg_pool) if pg_pool is not None else MemoryPromptStore()),
             redis=redis,
             pg_pool=pg_pool,
         )
@@ -168,6 +172,7 @@ def build_api(
     api.include_router(chat.router)
     api.include_router(embeddings.router)
     api.include_router(models.router)
+    api.include_router(prompts.router)
     return api
 
 

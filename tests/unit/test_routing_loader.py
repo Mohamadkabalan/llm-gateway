@@ -78,7 +78,10 @@ def test_unknown_field_suggests_the_right_name_with_line() -> None:
 def test_unknown_top_level_field_lists_allowed_fields() -> None:
     (msg,) = problems(BASE + "zzz: 1\n")
     assert "unknown field 'zzz'" in msg
-    assert "expected one of: aliases, defaults, models, pricing, providers, rules, version" in msg
+    assert (
+        "expected one of: aliases, defaults, guardrails, models, pricing, providers, rules, version"
+        in msg
+    )
 
 
 def test_wrong_type_points_at_the_value() -> None:

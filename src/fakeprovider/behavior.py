@@ -31,6 +31,12 @@ class Behavior(BaseModel):
     ttft_ms: float = Field(default=0, ge=0, description="Delay before the first content chunk.")
     interval_ms: float = Field(default=0, ge=0, description="Delay between content chunks.")
     chunks: int = Field(default=8, ge=0, le=100_000, description="Content chunks (≈ tokens).")
+    text: list[str] | None = Field(
+        default=None,
+        max_length=10_000,
+        description="Send exactly these content chunks instead of lorem ipsum (OpenAI "
+        "dialect, text scenario), so tests choose where a stream is split.",
+    )
     # "auto" answers a tool result with text and calls a tool when tools are offered.
     scenario: Literal[
         "auto",

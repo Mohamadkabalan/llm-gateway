@@ -102,6 +102,7 @@ class RequestLedger:
         self.prompt_tokens = 0
         self.admitted: Admitted | None = None
         self.plan: RoutePlan | None = None
+        self.prompt: tuple[str, int] | None = None  # (name, version) from a prompt_ref
         self.completion_cost = Cost(Decimal(0))  # the answer's own cost, set by ``finish``
         self._side_cost = Decimal(0)
         self._side_tokens = 0
@@ -255,6 +256,8 @@ class RequestLedger:
                 ttft_ms=round(served.ttft_ms) if served.ttft_ms is not None else None,
                 latency_ms=round((time.perf_counter() - self._received_at) * 1000),
                 gateway_overhead_ms=served.overhead_ms,
+                prompt_name=self.prompt[0] if self.prompt else None,
+                prompt_version=self.prompt[1] if self.prompt else None,
                 tags=self._tags,
                 end_user=self._end_user,
             )

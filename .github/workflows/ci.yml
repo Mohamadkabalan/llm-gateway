@@ -128,6 +128,7 @@ jobs:
           docker run --rm --network host \
             -e CI=1 -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
             -e SWITCHBOARD_ADMIN_PASSWORD="$(grep '^SWITCHBOARD_ADMIN_PASSWORD=' .env | cut -d= -f2-)" \
+            -e SWITCHBOARD_DEMO_KEY="$(grep '^SWITCHBOARD_DEMO_KEY=' .env | cut -d= -f2-)" \
             -v "$PWD/web/admin:/work" -w /work "$PLAYWRIGHT_IMAGE" \
             sh -ec 'corepack enable && pnpm install --frozen-lockfile && pnpm e2e'
       - name: Playwright report

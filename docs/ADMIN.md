@@ -88,6 +88,7 @@ hard limit.
 | **Keys:** list and filter; create (the secret is shown once); edit limits and tags; revoke; last used and spend | `GET/POST /keys`, `PATCH /keys/{id}`, `POST /keys/{id}/revoke` |
 | **Usage:** daily spend by team or model, latency and TTFT percentiles by model, recent requests with filters, each linked to its trace | `GET /usage/daily`, `/usage/latency`, `/usage/requests` |
 | **Routing:** the routing file and its validation, aliases and rules, every replica's config version and last reload with errors, live circuit breakers, Reload | `GET /routing`, `GET /routing/breakers`, `POST /routing/reload` |
+| **Prompts:** versions, labels (move to roll forward or back), a diff between any two versions, spend and latency per version, an editor for the next version | `GET /prompts`, `GET /prompts/{name}`, `POST /prompts/{name}/versions`, `PUT`/`DELETE /prompts/{name}/labels/{label}` ([PROMPTS.md](PROMPTS.md)) |
 | **Audit log** | `GET /audit` |
 | (API only) **Purge the cache:** one team's entries or all, by tier | `POST /cache/purge` |
 
