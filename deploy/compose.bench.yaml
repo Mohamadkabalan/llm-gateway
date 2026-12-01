@@ -1,8 +1,12 @@
-# Benchmark stack (PLAN.md §16.1), driven by `make bench` / bench/run.py.
+# Measurement stack (PLAN.md §16), driven by bench/run.py (`make bench`), bench/chaos.py
+# (`make chaos`) and bench/costdemo/run.py (`make cost-demo`).
 #
 # A separate compose project, so it never shares containers or ports with `make up`.
-# Nothing is published to the host: k6 runs inside the network, and bench/run.py
-# reads gateway metrics with `docker compose exec`.
+# Nothing is published to the host: k6 runs inside the network, and the runners read
+# gateway metrics and the ledger with `docker compose exec`.
+#
+# The runners choose the gateway's routing config (SB_BENCH_ROUTING, a file in config/)
+# and the fake provider's profile (SB_BENCH_FAKE_PROFILE, a file in config/fake/).
 #
 # CPU pinning: each component gets its own physical core(s). On the reference laptop
 # the SMT sibling pairs are (0,1) (2,3) (4,5) (6,7); check yours with `lscpu -e` and
@@ -18,12 +22,18 @@ services:
       dockerfile: Dockerfile
     image: switchboard/gateway:dev
     environment:
-      SWITCHBOARD_ROUTING_CONFIG: /app/config/routing.bench.yaml
+      SWITCHBOARD_ROUTING_CONFIG: /app/config/${SB_BENCH_ROUTING:-routing.bench.yaml}
       SWITCHBOARD_DATABASE_URL: postgresql://bench:bench-local-only@postgres:5432/bench
       SWITCHBOARD_REDIS_URL: redis://redis:6379/0
       SWITCHBOARD_KEY_PEPPER: bench-local-only-pepper-not-a-secret-000000
       SWITCHBOARD_LOG_LEVEL: info
       SWITCHBOARD_LOG_FORMAT: json
+      # Production defaults (PLAN.md §16.1): 10% of requests traced, exported to Tempo.
+      SWITCHBOARD_OTLP_ENDPOINT: http://tempo:4318
+      SWITCHBOARD_TRACE_SAMPLE_RATIO: "0.1"
+      # Only `make cost-demo-live` passes real keys; every other run uses the fakes.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     volumes:
       - ../config:/app/config:ro
     cpuset: "${SB_BENCH_CPUS_GATEWAY:-0,1}"
@@ -36,6 +46,7 @@ services:
       setup: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
       fake-provider: { condition: service_healthy }
+      tempo: { condition: service_started }
 
   # Production defaults (PLAN.md §16.1): a virtual key with limits far above the load,
   # and a budget, so admission, settlement and the usage ledger all run on every request.
@@ -87,7 +98,7 @@ services:
     command:
       - --port=8000
       - --workers=${SB_BENCH_FAKE_WORKERS:-2}
-      - --profile=/app/config/fake/bench.yaml
+      - --profile=/app/config/fake/${SB_BENCH_FAKE_PROFILE:-bench.yaml}
     volumes:
       - ../config:/app/config:ro
     cpuset: "${SB_BENCH_CPUS_FAKE:-2,3}"
@@ -100,6 +111,38 @@ services:
       interval: 2s
       timeout: 2s
       retries: 30
+
+  # The chaos test's two upstreams (PLAN.md §16.2), separate containers so one can be
+  # killed: the primary is called in Anthropic format, the fallback in OpenAI format.
+  # One worker each, because the control API (used to degrade the primary) needs it.
+  fake-primary: &chaos-fake
+    image: switchboard/gateway:dev
+    pull_policy: never
+    profiles: [chaos]
+    entrypoint: ["fakeprovider"]
+    command: ["--port=8000", "--workers=1", "--profile=/app/config/fake/chaos.yaml"]
+    volumes:
+      - ../config:/app/config:ro
+    cpuset: "${SB_BENCH_CPUS_FAKE:-2,3}"
+    read_only: true
+    cap_drop: [ALL]
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  fake-secondary: *chaos-fake
+
+  tempo:
+    image: grafana/tempo:3.1.1
+    command: ["-target=all", "-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./tempo/tempo.yaml:/etc/tempo.yaml:ro
+    tmpfs: ["/var/tempo:uid=10001,gid=10001"]   # Tempo runs as 10001; throwaway traces
+    cpuset: "${SB_BENCH_CPUS_DATA:-6,7}"
 
   k6:
     build: ../bench/k6

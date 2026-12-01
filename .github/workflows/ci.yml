@@ -120,6 +120,17 @@ jobs:
           make test-integration
       - name: OpenAI TypeScript SDK tool round trip (through the Anthropic translation)
         run: make test-sdk-ts
+      # Correctness under load only: zero failed streams is a threshold, latency is not,
+      # because shared CI runners are too noisy to gate on it (PLAN.md §17, Phase 8).
+      - name: Smoke load test (k6, 10 streams for 30 s against the fake provider)
+        run: make bench-smoke
+      - name: Smoke load test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: bench-smoke
+          path: bench/results/smoke
+          if-no-files-found: ignore
       - name: Admin UI end to end (Playwright, against the stack)
         env:
           PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble

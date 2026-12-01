@@ -1,0 +1,192 @@
+{
+  "options": {
+    "summaryTrendStats": [
+      "avg",
+      "min",
+      "med",
+      "p(90)",
+      "p(95)",
+      "p(99)",
+      "max",
+      "count"
+    ],
+    "summaryTimeUnit": "",
+    "noColor": true
+  },
+  "state": {
+    "testRunDurationMs": 363013.83293,
+    "isStdOutTTY": false,
+    "isStdErrTTY": false
+  },
+  "metrics": {
+    "iteration_duration": {
+      "values": {
+        "p(90)": 2524.765017,
+        "p(95)": 2937.192014,
+        "p(99)": 4158.482799599983,
+        "max": 6462.652427,
+        "count": 25841,
+        "avg": 1397.6984429925747,
+        "min": 1002.616845,
+        "med": 1017.86843
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "completed": {
+      "contains": "default",
+      "values": {
+        "count": 4934,
+        "rate": 13.591768556520611
+      },
+      "type": "counter"
+    },
+    "http_reqs": {
+      "values": {
+        "rate": 71.18461517410805,
+        "count": 25841
+      },
+      "type": "counter",
+      "contains": "default"
+    },
+    "vus_max": {
+      "type": "gauge",
+      "contains": "default",
+      "values": {
+        "min": 100,
+        "max": 100,
+        "value": 100
+      }
+    },
+    "sse_event": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 268949,
+        "rate": 740.8781032646255
+      }
+    },
+    "failed": {
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "rate": 0.8090631167524477,
+        "passes": 20907,
+        "fails": 4934
+      }
+    },
+    "data_sent": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "count": 32003934,
+        "rate": 88161.74783667631
+      }
+    },
+    "vus": {
+      "contains": "default",
+      "values": {
+        "value": 11,
+        "min": 11,
+        "max": 100
+      },
+      "type": "gauge"
+    },
+    "http_req_duration": {
+      "values": {
+        "p(95)": 2758.762622,
+        "p(99)": 3912.8844109999964,
+        "max": 5676.919995,
+        "count": 25841,
+        "avg": 587.2874345770614,
+        "min": 2.128739,
+        "med": 15.764774,
+        "p(90)": 2463.678843
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "http_req_sending": {
+      "values": {
+        "min": 2.030437,
+        "med": 15.470673,
+        "p(90)": 563.918209,
+        "p(95)": 996.043252,
+        "p(99)": 2282.13475,
+        "max": 5462.03586,
+        "count": 51682,
+        "avg": 210.4181892131479
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "ttft_ms": {
+      "contains": "default",
+      "values": {
+        "med": 501,
+        "p(90)": 1279,
+        "p(95)": 1675.699999999999,
+        "p(99)": 2530.67,
+        "max": 3673,
+        "count": 4934,
+        "avg": 684.3858937981354,
+        "min": 305
+      },
+      "type": "trend"
+    },
+    "data_received": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "rate": 215072.1760926809,
+        "count": 78074175
+      }
+    },
+    "iterations": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 25841,
+        "rate": 71.18461517410805
+      }
+    },
+    "stream_ms": {
+      "type": "trend",
+      "contains": "default",
+      "values": {
+        "avg": 2636.6295095257396,
+        "min": 2266,
+        "med": 2463,
+        "p(90)": 3231.7,
+        "p(95)": 3631.3499999999995,
+        "p(99)": 4502.02,
+        "max": 5695,
+        "count": 4934
+      }
+    },
+    "req_ms": {
+      "type": "trend",
+      "contains": "default",
+      "values": {
+        "med": 16,
+        "p(90)": 575,
+        "p(95)": 1045,
+        "p(99)": 2303.5999999999985,
+        "max": 5460,
+        "count": 25841,
+        "avg": 214.91525095778027,
+        "min": 0
+      }
+    }
+  },
+  "setup_data": {
+    "startedAt": 1796079480901
+  },
+  "root_group": {
+    "id": "d41d8cd98f00b204e9800998ecf8427e",
+    "groups": [],
+    "checks": [],
+    "name": "",
+    "path": ""
+  }
+}

@@ -1,5 +1,6 @@
 """The report generator's arithmetic, on synthetic run files."""
 
+import gzip
 import json
 from pathlib import Path
 
@@ -64,7 +65,8 @@ def _write_run(root: Path, name: str, target: str, ttft_p99: float) -> dict[str,
             "MemUsage": "999MiB / 15GiB",
         },
     ]
-    (path / "docker-stats.jsonl").write_text("\n".join(json.dumps(s) for s in stats))
+    lines = "\n".join(json.dumps(s) for s in stats)
+    (path / "docker-stats.jsonl.gz").write_bytes(gzip.compress(lines.encode()))
     return {
         "name": name,
         "target": target,
@@ -124,3 +126,100 @@ def test_render_computes_added_latency_overhead_and_resources(tmp_path: Path) ->
     assert "50% / 60% | 120 MiB" in text
     assert "1/600" in text
     assert "ttft_ms: 300, chunks: 100" in text
+
+
+def _capacity_run(
+    root: Path, path: str, target: str, rate: int, *, p99: float, failed: int, dropped: int = 0
+) -> dict[str, object]:
+    name = f"{path}-{target}-{rate}rps-r1"
+    run_path = root / "runs" / name
+    run_path.mkdir(parents=True)
+    metrics: dict[str, object] = {
+        "ttft_ms": {"values": {"med": 300.0, "p(99)": p99}},
+        "stream_ms": {"values": {"med": 2300.0, "p(99)": 2400.0}},
+        "completed": {"values": {"count": rate * 60 - failed}},
+        "failed": {"values": {"passes": failed, "fails": rate * 60 - failed}},
+    }
+    if dropped:
+        metrics["dropped_iterations"] = {"values": {"count": dropped}}
+    (run_path / "k6-summary.json").write_text(json.dumps({"metrics": metrics}))
+    return {
+        "name": name,
+        "path": path,
+        "target": target,
+        "vus": None,
+        "rate": rate,
+        "rep": 1,
+        "loadavg_before": [1.0, 1.0, 1.0],
+        "loadavg_after": [1.0, 1.0, 1.0],
+        "measure_started_at": 0.0,
+        "measure_ended_at": 60.0,
+    }
+
+
+def test_capacity_verdict_applies_every_threshold(tmp_path: Path) -> None:
+    direct = _capacity_run(tmp_path, "openai", "direct", 40, p99=320, failed=0)
+    fine = _capacity_run(tmp_path, "openai", "gateway", 40, p99=340, failed=0)
+    assert report.capacity_verdict(tmp_path, fine, direct).passed
+
+    slow = _capacity_run(tmp_path, "anthropic", "gateway", 40, p99=346, failed=0)
+    verdict = report.capacity_verdict(tmp_path, slow, direct)
+    assert not verdict.passed
+    assert verdict.added_p99_ms == 26
+    assert "p99 TTFT +26 ms over direct" in verdict.summary
+
+    erring = _capacity_run(tmp_path, "openai", "gateway", 41, p99=330, failed=3)
+    assert "3/2460 failed" in report.capacity_verdict(tmp_path, erring, direct).summary
+    dropping = _capacity_run(tmp_path, "openai", "gateway", 42, p99=330, failed=0, dropped=5)
+    assert "5 requests dropped" in report.capacity_verdict(tmp_path, dropping, direct).summary
+    assert not report.capacity_verdict(tmp_path, None, direct).passed
+
+
+def test_capacity_report_names_the_highest_passing_rate_per_path(tmp_path: Path) -> None:
+    runs = [
+        _capacity_run(tmp_path, "openai", "direct", 20, p99=320, failed=0),
+        _capacity_run(tmp_path, "openai", "gateway", 20, p99=330, failed=0),
+        _capacity_run(tmp_path, "openai", "direct", 40, p99=320, failed=0),
+        _capacity_run(tmp_path, "openai", "gateway", 40, p99=400, failed=0),
+        _capacity_run(tmp_path, "anthropic", "direct", 20, p99=320, failed=0),
+        _capacity_run(tmp_path, "anthropic", "gateway", 20, p99=390, failed=0),
+    ]
+    manifest = {
+        "kind": "capacity",
+        "command": "uv run python -m bench.run --mode capacity",
+        "started_at": "2026-11-30T00:00:00+00:00",
+        "parameters": {
+            "mode": "capacity",
+            "reps": 1,
+            "warmup_s": 10,
+            "duration_s": 60,
+            "prompt_tokens": 500,
+        },
+        "environment": {
+            "host": {
+                "cpu_model": "CPU",
+                "logical_cpus": 8,
+                "memory_gib": 16,
+                "kernel": "6.6",
+                "wsl": False,
+                "loadavg": [0.1, 0.1, 0.1],
+            },
+            "docker": {
+                "server_version": "29",
+                "operating_system": "Linux",
+                "other_running_containers": [],
+            },
+            "git": {"sha": "abcdef1234567890", "dirty": False},
+            "cpusets": {"gateway": "0,1"},
+            "fake_profile": "ttft_ms: 300\n",
+            "files_sha256": {"deploy/compose.bench.yaml": "x"},
+        },
+        "runs": runs,
+    }
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    text = report.render(tmp_path)
+    assert "| openai | 20 | 20.0 | 20.0 | +0 ms | +10 ms | 0/1200 | 0 | pass |" in text
+    assert "**fail:** p99 TTFT +80 ms over direct" in text
+    assert "(pass-through):** highest passing rate **20 new streams/s**" in text
+    assert "(translation):** highest passing rate below the lowest rate tried" in text
+    assert "10% of requests sampled" in text

@@ -1,0 +1,20 @@
+[
+  {
+    "event": "load_started",
+    "t": 1796079898.3516665
+  },
+  {
+    "event": "fault",
+    "t": 1796080018.3550446,
+    "action": "PUT /_control/behavior {\"ttft_ms\": 30000, \"fault\": \"status\", \"status\": 529, \"fault_rate\": 0.3}"
+  },
+  {
+    "event": "heal",
+    "t": 1796080138.3372474,
+    "action": "DELETE /_control/behavior"
+  },
+  {
+    "event": "load_finished",
+    "t": 1796080271.0272543
+  }
+]

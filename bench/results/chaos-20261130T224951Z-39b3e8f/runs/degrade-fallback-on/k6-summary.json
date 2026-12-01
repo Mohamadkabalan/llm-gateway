@@ -1,0 +1,192 @@
+{
+  "root_group": {
+    "path": "",
+    "id": "d41d8cd98f00b204e9800998ecf8427e",
+    "groups": [],
+    "checks": [],
+    "name": ""
+  },
+  "options": {
+    "summaryTrendStats": [
+      "avg",
+      "min",
+      "med",
+      "p(90)",
+      "p(95)",
+      "p(99)",
+      "max",
+      "count"
+    ],
+    "summaryTimeUnit": "",
+    "noColor": true
+  },
+  "state": {
+    "isStdOutTTY": false,
+    "isStdErrTTY": false,
+    "testRunDurationMs": 362599.40996
+  },
+  "metrics": {
+    "http_req_sending": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "count": 26908,
+        "avg": 717.2125166974156,
+        "min": 304.150265,
+        "med": 497.1176615,
+        "p(90)": 1313.283839,
+        "p(95)": 1683.3411343999978,
+        "p(99)": 3575.9540768400007,
+        "max": 5570.761561
+      }
+    },
+    "data_sent": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "count": 16509438,
+        "rate": 45530.791133447325
+      }
+    },
+    "vus_max": {
+      "type": "gauge",
+      "contains": "default",
+      "values": {
+        "min": 100,
+        "max": 100,
+        "value": 100
+      }
+    },
+    "data_received": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "count": 172656208,
+        "rate": 476162.4074872226
+      }
+    },
+    "http_reqs": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 13454,
+        "rate": 37.10430748214448
+      }
+    },
+    "ttft_ms": {
+      "type": "trend",
+      "contains": "default",
+      "values": {
+        "p(95)": 1682.699999999997,
+        "p(99)": 3575.4699999999993,
+        "max": 7313,
+        "count": 13454,
+        "avg": 723.6342351716961,
+        "min": 304,
+        "med": 497,
+        "p(90)": 1313
+      }
+    },
+    "http_req_duration": {
+      "contains": "time",
+      "values": {
+        "count": 13454,
+        "avg": 2683.1824996268556,
+        "min": 2265.456334,
+        "med": 2454.159642,
+        "p(90)": 3254.4092896,
+        "p(95)": 3642.5871361499994,
+        "p(99)": 5554.852512029994,
+        "max": 9191.452772
+      },
+      "type": "trend"
+    },
+    "completed": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 13454,
+        "rate": 37.10430748214448
+      }
+    },
+    "failed": {
+      "values": {
+        "rate": 0,
+        "passes": 0,
+        "fails": 13454
+      },
+      "type": "rate",
+      "contains": "default"
+    },
+    "iterations": {
+      "values": {
+        "count": 13454,
+        "rate": 37.10430748214448
+      },
+      "type": "counter",
+      "contains": "default"
+    },
+    "sse_event": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 726567,
+        "rate": 2003.7732551196123
+      }
+    },
+    "iteration_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 2683.6639687179204,
+        "min": 2265.648854,
+        "med": 2454.693617,
+        "p(90)": 3255.5533312000007,
+        "p(95)": 3644.597590199993,
+        "p(99)": 5555.150311029994,
+        "max": 9192.469976,
+        "count": 13454
+      }
+    },
+    "stream_ms": {
+      "type": "trend",
+      "contains": "default",
+      "values": {
+        "med": 2454.5,
+        "p(90)": 3255,
+        "p(95)": 3642.3499999999985,
+        "p(99)": 5555.229999999994,
+        "max": 9192,
+        "count": 13454,
+        "avg": 2683.289059015906,
+        "min": 2264
+      }
+    },
+    "req_ms": {
+      "type": "trend",
+      "contains": "default",
+      "values": {
+        "p(95)": 1682.699999999997,
+        "p(99)": 3575.4699999999993,
+        "max": 7313,
+        "count": 13454,
+        "avg": 723.6342351716961,
+        "min": 304,
+        "med": 497,
+        "p(90)": 1313
+      }
+    },
+    "vus": {
+      "type": "gauge",
+      "contains": "default",
+      "values": {
+        "value": 40,
+        "min": 40,
+        "max": 100
+      }
+    }
+  },
+  "setup_data": {
+    "startedAt": 1796079907265
+  }
+}

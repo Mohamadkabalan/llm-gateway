@@ -271,6 +271,25 @@ def test_key_and_team_conditions() -> None:
     assert plan(table, team=None, key="lab").rule != "research"
 
 
+def test_rules_only_match_requests_their_route_can_serve() -> None:
+    # A tag rule without a `model` condition, sending chat to a chat alias. The embedding
+    # call a semantic-cache lookup makes with the same key and tags must not be caught
+    # by it (found by the cost demo: every semantic lookup failed with a kind mismatch).
+    text = CONFIG.replace(
+        "rules:\n",
+        "rules:\n"
+        "  - name: tagged-everything\n"
+        "    when: { tags_any: [config-d] }\n"
+        "    use: { alias: fast-only }\n",
+    )
+    table = RoutingTable(parse_routing_config(text, env={}))
+    tags = frozenset({"config-d"})
+    assert plan(table, tags=tags).rule == "tagged-everything"
+    embedding = table.plan(RouteRequest(model="vectors", kind=ModelKind.EMBEDDING, tags=tags))
+    assert embedding.rule is None
+    assert names(embedding) == ["fast/embed"]
+
+
 # --- A/B selection ---------------------------------------------------------------------
 
 

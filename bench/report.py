@@ -12,14 +12,20 @@ snapshots and ``docker stats`` samples. Nothing is typed in by hand.
 * **Internal overhead** comes from the gateway's own histograms over the measured
   window. Percentiles are interpolated inside buckets the way Prometheus's
   ``histogram_quantile`` does, so they are approximate.
+* **Capacity** (``--mode capacity``): at each arrival rate, the gateway passes when its
+  p99 TTFT is within 25 ms of the direct baseline's at the same rate, under 0.1% of its
+  requests fail, and k6 never had to drop a scheduled request for lack of a free VU.
+  These thresholds are PLAN.md §16.1's targets, not results.
 """
 
+import gzip
 import json
 import re
 import statistics
 import sys
 from collections import defaultdict
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -38,18 +44,39 @@ _UNITS = {
 }
 MISSING = "n/a"
 GATE_LEVEL, GATE_TARGET_MS = 200, 25.0
+CAPACITY_ADDED_P99_MS, CAPACITY_MAX_FAILED = 25.0, 0.001
+PATH_NAMES = {
+    "openai": "OpenAI-format upstream (pass-through)",
+    "anthropic": "Anthropic-format upstream (translation)",
+}
 
 
 def render(run_dir: Path) -> str:
-    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
-    runs = [_load_run(run_dir / "runs" / entry["name"], entry) for entry in manifest["runs"]]
+    manifest = load_manifest(run_dir)
+    runs = load_runs(run_dir, manifest)
+    if manifest.get("kind") == "capacity":
+        lines = _header(run_dir, manifest) + _capacity_table(runs) + _every_run(runs)
+        return "\n".join(lines).rstrip() + "\n"
     levels = sorted({run["vus"] for run in runs})
     lines = _header(run_dir, manifest)
-    lines += _added_latency(runs, levels)
+    lines += added_latency(runs, levels)
     lines += _overhead(runs, levels)
     lines += _resources(runs, levels)
     lines += _every_run(runs)
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def load_manifest(run_dir: Path) -> dict[str, Any]:
+    manifest: dict[str, Any] = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    return manifest
+
+
+def load_runs(run_dir: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    return [_load_run(run_dir / "runs" / entry["name"], entry) for entry in manifest["runs"]]
+
+
+def paths_in(runs: list[dict[str, Any]]) -> list[str]:
+    return [path for path in PATH_NAMES if any(run["path"] == path for run in runs)]
 
 
 # --- loading -------------------------------------------------------------------------
@@ -57,6 +84,7 @@ def render(run_dir: Path) -> str:
 
 def _load_run(path: Path, entry: dict[str, Any]) -> dict[str, Any]:
     run = dict(entry)
+    run.setdefault("path", "openai")  # runs recorded before the Anthropic path existed
     summary_path = path / "k6-summary.json"
     metrics = (
         json.loads(summary_path.read_text(encoding="utf-8"))["metrics"]
@@ -69,9 +97,12 @@ def _load_run(path: Path, entry: dict[str, Any]) -> dict[str, Any]:
     failed = _values(metrics, "failed")
     run["failed"] = failed.get("passes", 0)  # a Rate's "passes" are the true samples
     run["attempted"] = failed.get("passes", 0) + failed.get("fails", 0)
+    run["dropped"] = _values(metrics, "dropped_iterations").get("count", 0)
     run["overhead"] = _histogram_deltas(path)
     run["stats"] = _docker_stats(
-        path / "docker-stats.jsonl", entry.get("measure_started_at"), entry.get("measure_ended_at")
+        path / "docker-stats.jsonl.gz",
+        entry.get("measure_started_at"),
+        entry.get("measure_ended_at"),
     )
     return run
 
@@ -139,11 +170,16 @@ def _quantile(q: float, buckets: list[tuple[float, float]]) -> float | None:
 def _docker_stats(
     path: Path, start: float | None, end: float | None
 ) -> dict[str, dict[str, float]]:
-    if not path.exists():
+    plain = path.with_suffix("")  # runs recorded before the samples were compressed
+    if path.exists():
+        text = gzip.decompress(path.read_bytes()).decode("utf-8")
+    elif plain.exists():
+        text = plain.read_text(encoding="utf-8")
+    else:
         return {}
     cpu: dict[str, list[float]] = defaultdict(list)
     mem: dict[str, list[float]] = defaultdict(list)
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in text.splitlines():
         sample = json.loads(line)
         if start is not None and end is not None and not start <= sample["t"] <= end:
             continue
@@ -191,7 +227,7 @@ def _header(run_dir: Path, manifest: dict[str, Any]) -> list[str]:
     dirty = " (uncommitted changes)" if git["dirty"] else ""
     others = docker["other_running_containers"]
     return [
-        f"# Gateway overhead: {run_dir.name}",
+        f"# Gateway {manifest.get('kind', 'overhead')}: {run_dir.name}",
         "",
         f"- **Command:** `{manifest['command']}`",
         f"- **Code:** git `{git['sha'][:12]}`{dirty}; started {manifest['started_at']}",
@@ -202,11 +238,25 @@ def _header(run_dir: Path, manifest: dict[str, Any]) -> list[str]:
         f"{len(others)} unrelated containers running",
         f"- **CPU pinning:** {', '.join(f'{k} {v}' for k, v in env['cpusets'].items())}",
         f"- **Upstream (fake provider profile):** `{_profile(env['fake_profile'])}`",
-        f"- **Load:** closed model, {params['warmup_s']} s warm-up (discarded) + "
-        f"{params['duration_s']} s measured, {params['reps']} repetition(s) per level, "
-        f"prompt ≈ {params['prompt_tokens']} tokens, unique per request",
+        f"- **Load:** {_load_model(params)}, {params['warmup_s']} s warm-up (discarded) + "
+        f"{params['duration_s']} s measured, prompt ≈ {params['prompt_tokens']} tokens, "
+        "unique per request",
+        f"- **Tracing:** {_tracing(env)}",
         "",
     ]
+
+
+def _load_model(params: dict[str, Any]) -> str:
+    if params.get("mode") == "capacity":
+        return "open model (constant arrival rate, stepped up until the gateway fails)"
+    return f"closed model, {params['reps']} repetition(s) per level"
+
+
+def _tracing(env: dict[str, Any]) -> str:
+    compose = env.get("files_sha256", {}).get("deploy/compose.bench.yaml")
+    if compose is None:  # runs recorded before tracing was added to the bench stack
+        return "off"
+    return "on, 10% of requests sampled, exported to Tempo (production default)"
 
 
 def _profile(text: str) -> str:
@@ -226,8 +276,12 @@ def _median(values: Iterable[float | None]) -> float | None:
     return statistics.median(present) if present else None
 
 
-def _by(runs: list[dict[str, Any]], target: str, level: int) -> list[dict[str, Any]]:
-    return [run for run in runs if run["target"] == target and run["vus"] == level]
+def _by(runs: list[dict[str, Any]], path: str, target: str, level: int) -> list[dict[str, Any]]:
+    return [
+        run
+        for run in runs
+        if run["path"] == path and run["target"] == target and run["vus"] == level
+    ]
 
 
 def _ms(value: float | None, *, signed: bool = False) -> str:
@@ -236,7 +290,7 @@ def _ms(value: float | None, *, signed: bool = False) -> str:
     return f"{value:+.0f} ms" if signed else f"{value:.0f} ms"
 
 
-def _added_latency(runs: list[dict[str, Any]], levels: list[int]) -> list[str]:
+def added_latency(runs: list[dict[str, Any]], levels: list[int]) -> list[str]:
     lines = [
         "## Added latency (gateway minus direct, client side)",
         "",
@@ -244,6 +298,7 @@ def _added_latency(runs: list[dict[str, Any]], levels: list[int]) -> list[str]:
         "milliseconds.",
         "",
         *_table(
+            "<Upstream",
             "Streams",
             "TTFT p50",
             "TTFT p95",
@@ -255,9 +310,11 @@ def _added_latency(runs: list[dict[str, Any]], levels: list[int]) -> list[str]:
         ),
     ]
     gate: float | None = None
-    for level in levels:
-        gateway, direct = _by(runs, "gateway", level), _by(runs, "direct", level)
-        cells = []
+    for path, level in ((path, level) for path in paths_in(runs) for level in levels):
+        gateway, direct = _by(runs, path, "gateway", level), _by(runs, path, "direct", level)
+        if not gateway and not direct:
+            continue
+        cells = [path]
         for metric, stat in (
             ("ttft", "med"),
             ("ttft", "p(95)"),
@@ -269,16 +326,17 @@ def _added_latency(runs: list[dict[str, Any]], levels: list[int]) -> list[str]:
             d = _median(run[metric].get(stat) for run in direct)
             added = g - d if g is not None and d is not None else None
             cells.append(_ms(added, signed=True))
-            if level == GATE_LEVEL and metric == "ttft" and stat == "p(99)":
+            if path == "openai" and level == GATE_LEVEL and metric == "ttft" and stat == "p(99)":
                 gate = added
+        cells.insert(1, str(level))
         cells += [_failures(gateway), _failures(direct)]
-        lines.append(f"| {level} | " + " | ".join(cells) + " |")
+        lines.append("| " + " | ".join(cells) + " |")
     if gate is not None:
         verdict = "within" if gate <= GATE_TARGET_MS else "over"
         lines += [
             "",
             f"**Decision gate (ADR-0001):** the target is p99 added TTFT ≤ "
-            f"{GATE_TARGET_MS:.0f} ms at {GATE_LEVEL} streams. This run measured "
+            f"{GATE_TARGET_MS:.0f} ms at {GATE_LEVEL} streams (OpenAI path). This run measured "
             f"{gate:+.0f} ms, {verdict} the target.",
         ]
     return [*lines, ""]
@@ -299,10 +357,20 @@ def _overhead(runs: list[dict[str, Any]], levels: list[int]) -> list[str]:
         "`first_chunk_forward`: first content bytes read from upstream → first chunk written to "
         "the client.",
         "",
-        *_table("Streams", "pre_upstream p50", "p99", "first_chunk_forward p50", "p99", "Samples"),
+        *_table(
+            "<Upstream",
+            "Streams",
+            "pre_upstream p50",
+            "p99",
+            "first_chunk_forward p50",
+            "p99",
+            "Samples",
+        ),
     ]
-    for level in levels:
-        gateway = _by(runs, "gateway", level)
+    for path, level in ((path, level) for path in paths_in(runs) for level in levels):
+        gateway = _by(runs, path, "gateway", level)
+        if not gateway:
+            continue
         pre = [run["overhead"].get("overhead:pre_upstream", {}) for run in gateway]
         fwd = [run["overhead"].get("overhead:first_chunk_forward", {}) for run in gateway]
         cells = [
@@ -312,7 +380,7 @@ def _overhead(runs: list[dict[str, Any]], levels: list[int]) -> list[str]:
             _sub_ms(_median(h.get("p99") for h in fwd)),
             f"{sum(h.get('count') or 0 for h in pre):.0f}",
         ]
-        lines.append(f"| {level} | " + " | ".join(cells) + " |")
+        lines.append(f"| {path} | {level} | " + " | ".join(cells) + " |")
     return [*lines, ""]
 
 
@@ -328,6 +396,7 @@ def _resources(runs: list[dict[str, Any]], levels: list[int]) -> list[str]:
         "the container's peak.",
         "",
         *_table(
+            "<Upstream",
             "Streams",
             "<Target",
             "Completed/s",
@@ -337,9 +406,9 @@ def _resources(runs: list[dict[str, Any]], levels: list[int]) -> list[str]:
             "k6 CPU max",
         ),
     ]
-    for level in levels:
+    for path, level in ((path, level) for path in paths_in(runs) for level in levels):
         for target in ("direct", "gateway"):
-            group = _by(runs, target, level)
+            group = _by(runs, path, target, level)
             if not group:
                 continue
             duration = _duration(group[0])
@@ -356,14 +425,15 @@ def _resources(runs: list[dict[str, Any]], levels: list[int]) -> list[str]:
             k6 = _median(run["stats"].get("k6", {}).get("cpu_max") for run in group)
             completed = MISSING if rate is None else f"{rate:.1f}"
             lines.append(
-                f"| {level} | {target} | {completed} | {cpu} | {mem} | {_pct(fake)} | {_pct(k6)} |"
+                f"| {path} | {level} | {target} | {completed} | {cpu} | {mem} | {_pct(fake)} "
+                f"| {_pct(k6)} |"
             )
     return [*lines, ""]
 
 
 def _duration(run: dict[str, Any]) -> float | None:
     start, end = run.get("measure_started_at"), run.get("measure_ended_at")
-    return end - start if start and end else None
+    return end - start if start is not None and end is not None and end > start else None
 
 
 def _pct(value: float | None) -> str:
@@ -400,6 +470,105 @@ def _every_run(runs: list[dict[str, Any]]) -> list[str]:
         ]
         lines.append("| " + " | ".join(cells) + " |")
     return [*lines, ""]
+
+
+# --- capacity -------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Verdict:
+    passed: bool
+    summary: str
+    added_p99_ms: float | None
+    failed_share: float | None
+    dropped: float
+
+
+def capacity_verdict(
+    run_dir: Path, gateway: dict[str, Any] | None, direct: dict[str, Any] | None
+) -> Verdict:
+    """Did the gateway keep up at this arrival rate? (The thresholds are in the docstring.)"""
+    if gateway is None or direct is None:
+        return Verdict(False, "missing a run", None, None, 0)
+    g = _load_run(run_dir / "runs" / gateway["name"], gateway)
+    d = _load_run(run_dir / "runs" / direct["name"], direct)
+    return _verdict(g, d)
+
+
+def _verdict(g: dict[str, Any], d: dict[str, Any]) -> Verdict:
+    gp99, dp99 = g["ttft"].get("p(99)"), d["ttft"].get("p(99)")
+    added = gp99 - dp99 if gp99 is not None and dp99 is not None else None
+    failed = g["failed"] / g["attempted"] if g["attempted"] else None
+    dropped = float(g["dropped"])
+    problems = []
+    if added is None or added > CAPACITY_ADDED_P99_MS:
+        problems.append(f"p99 TTFT {_ms(added, signed=True)} over direct")
+    if failed is None or failed >= CAPACITY_MAX_FAILED:
+        problems.append(f"{g['failed']:.0f}/{g['attempted']:.0f} failed")
+    if dropped > 0:
+        problems.append(f"{dropped:.0f} requests dropped by k6 (no free VU)")
+    summary = "; ".join(problems) if problems else f"ok (p99 TTFT {_ms(added, signed=True)})"
+    return Verdict(not problems, summary, added, failed, dropped)
+
+
+def _capacity_table(runs: list[dict[str, Any]]) -> list[str]:
+    lines = [
+        "## Capacity (open model)",
+        "",
+        f"A rate passes when the gateway's p99 TTFT is within {CAPACITY_ADDED_P99_MS:.0f} ms "
+        f"of the direct baseline's at the same rate, under {CAPACITY_MAX_FAILED:.1%} of its "
+        "requests fail, and k6 dropped none. Each path stops at its first failing rate.",
+        "",
+        *_table(
+            "<Upstream",
+            "New streams/s",
+            "Gateway completed/s",
+            "Direct completed/s",
+            "Added TTFT p50",
+            "Added TTFT p99",
+            "Gateway failed",
+            "Dropped",
+            "<Result",
+        ),
+    ]
+    best: dict[str, int | None] = {}
+    for path in paths_in(runs):
+        best[path] = None
+        rates = sorted({run["rate"] for run in runs if run["path"] == path and run.get("rate")})
+        for rate in rates:
+            pick = {
+                run["target"]: run for run in runs if run["path"] == path and run["rate"] == rate
+            }
+            g, d = pick.get("gateway"), pick.get("direct")
+            if g is None or d is None:
+                continue
+            verdict = _verdict(g, d)
+            if verdict.passed and (best[path] is None or rate > (best[path] or 0)):
+                best[path] = rate
+            gmed, dmed = g["ttft"].get("med"), d["ttft"].get("med")
+            added_p50 = gmed - dmed if gmed is not None and dmed is not None else None
+            cells = [
+                path,
+                str(rate),
+                _rate(g),
+                _rate(d),
+                _ms(added_p50, signed=True),
+                _ms(verdict.added_p99_ms, signed=True),
+                f"{g['failed']:.0f}/{g['attempted']:.0f}",
+                f"{verdict.dropped:.0f}",
+                "pass" if verdict.passed else f"**fail:** {verdict.summary}",
+            ]
+            lines.append("| " + " | ".join(cells) + " |")
+    lines.append("")
+    for path, rate in best.items():
+        found = f"**{rate} new streams/s**" if rate else "below the lowest rate tried"
+        lines.append(f"- **{PATH_NAMES[path]}:** highest passing rate {found}.")
+    return [*lines, ""]
+
+
+def _rate(run: dict[str, Any]) -> str:
+    duration = _duration(run)
+    return f"{run['completed'] / duration:.1f}" if duration else MISSING
 
 
 def main(argv: list[str] | None = None) -> int:

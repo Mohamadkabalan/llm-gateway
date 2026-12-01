@@ -26,6 +26,7 @@ node_modules/
 
 # Benchmarks: raw results are committed per published run; scratch runs are not
 bench/results/scratch-*/
+bench/results/smoke/
 
 # Editors / OS
 .idea/
@@ -37,3 +38,4 @@ web/admin/test-results/
 web/admin/playwright-report/
 web/admin/next-env.d.ts
 *.tsbuildinfo
+deploy/backups/

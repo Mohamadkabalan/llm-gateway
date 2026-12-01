@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 552" width="880" height="552" role="img" aria-label="Primary degraded: success rate and p95 TTFT with and without fallback (chaos-20261130T224951Z-39b3e8f)">
+<title>Primary degraded: success rate and p95 TTFT with and without fallback (chaos-20261130T224951Z-39b3e8f)</title>
+
+<style>
+  .bg { fill: #ffffff; }
+  .ink { fill: #191919; font: 600 15px system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  .ink2 { fill: #666666; font: 12px system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  .tick { fill: #666666; font: 11px system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  .grid { stroke: #e6e6e6; stroke-width: 1; }
+  .axis { stroke: #b3b3b3; stroke-width: 1; }
+  .band { fill: #191919; fill-opacity: 0.06; }
+  .s1 { stroke: #257de0; } .f1 { fill: #257de0; }
+  .s2 { stroke: #f47230; } .f2 { fill: #f47230; }
+  .open { fill: #ec4647; } .half { fill: #f2a600; }
+  .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  @media (prefers-color-scheme: dark) {
+    .bg { fill: #191919; }
+    .ink { fill: #efefef; }
+    .ink2, .tick { fill: #9c9c9c; }
+    .grid { stroke: #2e2e2e; }
+    .axis { stroke: #555555; }
+    .band { fill: #efefef; fill-opacity: 0.08; }
+    .s1 { stroke: #338ced; } .f1 { fill: #338ced; }
+    .s2 { stroke: #e76624; } .f2 { fill: #e76624; }
+    .open { fill: #eb6263; } .half { fill: #d28e05; }
+  }
+</style>
+
+<rect class="bg" x="0" y="0" width="880" height="552"/>
+<text class="ink" x="64" y="24">Primary degraded: share of requests that succeeded</text>
+<text class="ink2" x="64" y="42">30 s to first token and 30% 529s, then healed. Per 5 s window by request start. *The primary&#x27;s breaker (fallback-on run).</text>
+<rect class="band" x="278.5" y="58" width="214.4" height="148"/>
+<text class="tick" x="385.7" y="72" text-anchor="middle">primary degraded</text>
+<line class="grid" x1="64" x2="730" y1="206.0" y2="206.0"/>
+<text class="tick" x="56" y="210.0" text-anchor="end">0%</text>
+<line class="grid" x1="64" x2="730" y1="176.4" y2="176.4"/>
+<text class="tick" x="56" y="180.4" text-anchor="end">20%</text>
+<line class="grid" x1="64" x2="730" y1="146.8" y2="146.8"/>
+<text class="tick" x="56" y="150.8" text-anchor="end">40%</text>
+<line class="grid" x1="64" x2="730" y1="117.2" y2="117.2"/>
+<text class="tick" x="56" y="121.2" text-anchor="end">60%</text>
+<line class="grid" x1="64" x2="730" y1="87.6" y2="87.6"/>
+<text class="tick" x="56" y="91.6" text-anchor="end">80%</text>
+<line class="grid" x1="64" x2="730" y1="58.0" y2="58.0"/>
+<text class="tick" x="56" y="62.0" text-anchor="end">100%</text>
+<text class="tick" x="64.0" y="224" text-anchor="middle">0</text>
+<text class="tick" x="171.2" y="224" text-anchor="middle">60</text>
+<text class="tick" x="278.4" y="224" text-anchor="middle">120</text>
+<text class="tick" x="385.7" y="224" text-anchor="middle">180</text>
+<text class="tick" x="492.9" y="224" text-anchor="middle">240</text>
+<text class="tick" x="600.1" y="224" text-anchor="middle">300</text>
+<text class="tick" x="707.3" y="224" text-anchor="middle">360</text>
+<line class="axis" x1="64" x2="730" y1="206" y2="206"/>
+<text class="tick" x="730" y="240" text-anchor="end">seconds since the load started</text>
+<polyline class="line s1" points="77.4,58.0 86.3,58.0 95.3,58.0 104.2,58.0 113.1,58.0 122.1,58.0 131.0,58.0 140.0,58.0 148.9,58.0 157.8,58.0 166.8,58.0 175.7,58.0 184.6,58.0 193.6,58.0 202.5,58.0 211.4,58.0 220.4,58.0 229.3,58.0 238.2,58.0 247.2,58.0 256.1,58.0 265.0,58.0 274.0,58.0 282.9,58.0 291.9,58.0 300.8,58.0 309.7,58.0 318.7,58.0 327.6,58.0 336.5,58.0 345.5,58.0 354.4,58.0 363.3,58.0 372.3,58.0 381.2,58.0 390.1,58.0 399.1,58.0 408.0,58.0 416.9,58.0 425.9,58.0 434.8,58.0 443.8,58.0 452.7,58.0 461.6,58.0 470.6,58.0 479.5,58.0 488.4,58.0 497.4,58.0 506.3,58.0 515.2,58.0 524.2,58.0 533.1,58.0 542.0,58.0 551.0,58.0 559.9,58.0 568.8,58.0 577.8,58.0 586.7,58.0 595.7,58.0 604.6,58.0 613.5,58.0 622.5,58.0 631.4,58.0 640.3,58.0 649.3,58.0 658.2,58.0 667.1,58.0 676.1,58.0 685.0,58.0 693.9,58.0 702.9,58.0 711.8,58.0 720.8,58.0"/>
+<polyline class="line s2" points="68.5,58.0 77.4,58.0 86.3,58.0 95.3,58.0 104.2,58.0 113.1,58.0 122.1,58.0 131.0,58.0 140.0,58.0 148.9,58.0 157.8,58.0 166.8,58.0 175.7,58.0 184.6,58.0 193.6,58.0 202.5,58.0 211.4,58.0 220.4,58.0 229.3,58.0 238.2,58.0 247.2,58.0 256.1,58.0 265.0,58.0 274.0,58.0 282.9,165.1 291.9,206.0 300.8,206.0 309.7,206.0 318.7,206.0 327.6,206.0 336.5,206.0 345.5,206.0 354.4,206.0 363.3,206.0 372.3,206.0 381.2,206.0 390.1,206.0 399.1,206.0 408.0,206.0 416.9,206.0 425.9,206.0 434.8,206.0 443.8,206.0 452.7,206.0 461.6,206.0 470.6,206.0 479.5,206.0 488.4,206.0 497.4,206.0 506.3,206.0 515.2,206.0 524.2,206.0 533.1,206.0 542.0,206.0 551.0,206.0 559.9,206.0 568.8,206.0 577.8,206.0 586.7,206.0 595.7,206.0 604.6,206.0 613.5,206.0 622.5,206.0 631.4,206.0 640.3,206.0 649.3,206.0 658.2,206.0 667.1,206.0 676.1,206.0 685.0,172.1 693.9,58.0 702.9,58.0 711.8,58.0"/>
+<rect class="f1" x="738" y="60.0" width="10" height="4" rx="2"/>
+<text class="tick" x="752" y="66.0">fallback on</text>
+<rect class="f2" x="738" y="74.0" width="10" height="4" rx="2"/>
+<text class="tick" x="752" y="80.0">fallback off</text>
+<rect class="f2" x="632.0" y="17" width="14" height="4" rx="2"/>
+<text class="tick" x="650.0" y="23">fallback off</text>
+<rect class="f1" x="526.5" y="17" width="14" height="4" rx="2"/>
+<text class="tick" x="544.5" y="23">fallback on</text>
+<text class="tick" x="56" y="258" text-anchor="end">breaker*</text>
+<rect class="open" x="314.7" y="249" width="376.0" height="10" rx="2"/>
+<text class="tick" x="744" y="258"><tspan class="open">■</tspan> open <tspan class="half">■</tspan> half-open</text>
+<text class="ink" x="64" y="300">p95 time to first token (successful requests)</text>
+<text class="ink2" x="64" y="318">Per 5 s window. Gaps are windows with no successful request.</text>
+<rect class="band" x="278.5" y="334" width="214.4" height="148"/>
+<text class="tick" x="385.7" y="348" text-anchor="middle">primary degraded</text>
+<line class="grid" x1="64" x2="730" y1="482.0" y2="482.0"/>
+<text class="tick" x="56" y="486.0" text-anchor="end">0 ms</text>
+<line class="grid" x1="64" x2="730" y1="452.4" y2="452.4"/>
+<text class="tick" x="56" y="456.4" text-anchor="end">1.6 s</text>
+<line class="grid" x1="64" x2="730" y1="422.8" y2="422.8"/>
+<text class="tick" x="56" y="426.8" text-anchor="end">3.2 s</text>
+<line class="grid" x1="64" x2="730" y1="393.2" y2="393.2"/>
+<text class="tick" x="56" y="397.2" text-anchor="end">4.8 s</text>
+<line class="grid" x1="64" x2="730" y1="363.6" y2="363.6"/>
+<text class="tick" x="56" y="367.6" text-anchor="end">6.4 s</text>
+<line class="grid" x1="64" x2="730" y1="334.0" y2="334.0"/>
+<text class="tick" x="56" y="338.0" text-anchor="end">8.0 s</text>
+<text class="tick" x="64.0" y="500" text-anchor="middle">0</text>
+<text class="tick" x="171.2" y="500" text-anchor="middle">60</text>
+<text class="tick" x="278.4" y="500" text-anchor="middle">120</text>
+<text class="tick" x="385.7" y="500" text-anchor="middle">180</text>
+<text class="tick" x="492.9" y="500" text-anchor="middle">240</text>
+<text class="tick" x="600.1" y="500" text-anchor="middle">300</text>
+<text class="tick" x="707.3" y="500" text-anchor="middle">360</text>
+<line class="axis" x1="64" x2="730" y1="482" y2="482"/>
+<text class="tick" x="730" y="516" text-anchor="end">seconds since the load started</text>
+<polyline class="line s1" points="77.4,410.4 86.3,441.8 95.3,440.2 104.2,460.6 113.1,472.4 122.1,454.4 131.0,453.3 140.0,466.0 148.9,466.1 157.8,456.7 166.8,466.6 175.7,440.9 184.6,449.0 193.6,468.6 202.5,438.7 211.4,441.4 220.4,457.6 229.3,465.0 238.2,459.2 247.2,455.3 256.1,465.2 265.0,454.1 274.0,465.7 282.9,347.9 291.9,405.4 300.8,359.9 309.7,416.4 318.7,461.0 327.6,462.9 336.5,457.7 345.5,455.5 354.4,468.4 363.3,462.5 372.3,471.0 381.2,462.0 390.1,449.9 399.1,466.6 408.0,469.6 416.9,467.0 425.9,465.0 434.8,459.9 443.8,456.0 452.7,467.7 461.6,466.1 470.6,437.7 479.5,465.6 488.4,463.7 497.4,464.2 506.3,468.0 515.2,466.0 524.2,466.8 533.1,458.1 542.0,462.1 551.0,456.7 559.9,469.7 568.8,470.0 577.8,464.6 586.7,455.7 595.7,449.0 604.6,451.4 613.5,461.0 622.5,462.9 631.4,461.2 640.3,463.1 649.3,458.9 658.2,460.7 667.1,468.0 676.1,467.0 685.0,458.4 693.9,455.1 702.9,452.5 711.8,458.6 720.8,461.0"/>
+<polyline class="line s2" points="68.5,415.1 77.4,445.2 86.3,460.1 95.3,458.7 104.2,467.4 113.1,462.0 122.1,464.3 131.0,452.2 140.0,468.4 148.9,468.9 157.8,472.0 166.8,453.5 175.7,452.0 184.6,462.1 193.6,473.0 202.5,469.0 211.4,471.6 220.4,458.0 229.3,468.4 238.2,436.4 247.2,438.3 256.1,463.0 265.0,469.9 274.0,451.7 282.9,466.1"/>
+<polyline class="line s2" points="685.0,467.3 693.9,455.8 702.9,450.8 711.8,453.7"/>
+<rect class="f2" x="738" y="451.7" width="10" height="4" rx="2"/>
+<text class="tick" x="752" y="457.7">fallback off</text>
+<rect class="f1" x="738" y="465.7" width="10" height="4" rx="2"/>
+<text class="tick" x="752" y="471.7">fallback on</text>
+<rect class="f2" x="632.0" y="293" width="14" height="4" rx="2"/>
+<text class="tick" x="650.0" y="299">fallback off</text>
+<rect class="f1" x="526.5" y="293" width="14" height="4" rx="2"/>
+<text class="tick" x="544.5" y="299">fallback on</text>
+</svg>

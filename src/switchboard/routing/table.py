@@ -222,7 +222,10 @@ class RoutingTable:
         rule_name: str | None = None
         route = self._aliases[alias] if alias is not None else self._direct[requested]
         for rule, rule_route in self._rules:
-            if _matches(rule, request):
+            # A rule only matches requests its route can serve: one that sends chat to a
+            # chat alias must not catch the embedding call a semantic-cache lookup makes
+            # with the same key and tags.
+            if rule_route.kind is request.kind and _matches(rule, request):
                 rule_name, route = rule.name, rule_route
                 break
         if route.kind is not request.kind:

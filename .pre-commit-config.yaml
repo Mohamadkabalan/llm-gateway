@@ -9,14 +9,15 @@ repos:
         exclude: ^web/admin/pnpm-lock\.yaml$
       - id: check-toml
       - id: check-json
-      # Recorded SSE fixtures are byte-exact: an event stream must end with a blank line.
+      # Byte-exact files are left alone: recorded SSE fixtures (an event stream ends with
+      # a blank line) and raw benchmark results (kept exactly as the tools wrote them).
       - id: end-of-file-fixer
-        exclude: ^tests/fixtures/.*\.sse$
+        exclude: ^(tests/fixtures/.*\.sse|bench/results/.*)$
       - id: trailing-whitespace
-        exclude: ^tests/fixtures/.*\.sse$
+        exclude: ^(tests/fixtures/.*\.sse|bench/results/.*)$
       - id: mixed-line-ending
         args: [--fix=lf]
-        exclude: ^tests/fixtures/.*\.sse$
+        exclude: ^(tests/fixtures/.*\.sse|bench/results/.*)$
       - id: check-merge-conflict
       - id: check-added-large-files
         args: [--maxkb=1024]

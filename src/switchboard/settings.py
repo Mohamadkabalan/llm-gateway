@@ -25,6 +25,9 @@ class Settings(BaseSettings):
         env_prefix="SWITCHBOARD_",
         extra="ignore",
         frozen=True,
+        # An empty variable means "not set": Compose passes `${VAR:-}` as "", and an
+        # optional URL such as the alert webhook must then fall back to its default.
+        env_ignore_empty=True,
     )
 
     # Containers must listen on all interfaces; compose binds published ports to 127.0.0.1.

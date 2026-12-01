@@ -1,0 +1,227 @@
+{
+  "kind": "costdemo",
+  "started_at": "2026-11-30T22:28:40+00:00",
+  "command": "uv run python -m bench.costdemo.run",
+  "parameters": {
+    "live": false,
+    "routing": "config/routing.costdemo.yaml",
+    "fake_profile": "config/fake/costdemo.yaml",
+    "plan": [
+      [
+        "a",
+        "main"
+      ],
+      [
+        "b",
+        "main"
+      ],
+      [
+        "c",
+        "main"
+      ],
+      [
+        "d",
+        "main"
+      ],
+      [
+        "b",
+        "zipf-0"
+      ],
+      [
+        "b",
+        "zipf-0.6"
+      ],
+      [
+        "b",
+        "zipf-1.0"
+      ],
+      [
+        "b",
+        "zipf-1.2"
+      ]
+    ]
+  },
+  "workloads": {
+    "meta": {
+      "dataset": "databricks/databricks-dolly-15k",
+      "revision": "bdd27f4d94b9c1f951818a7da7fd7aeea5dbff1a",
+      "sha256": "2df9083338b4abd6bceb5635764dab5d833b393b55759dffb0959b6fcbf794ec",
+      "license": "CC BY-SA 3.0",
+      "seed": 42,
+      "catalog": 5000,
+      "requests": 1000,
+      "paraphrase_share_of_repeats": 0.3,
+      "command": "uv run python -m bench.costdemo.build_workload --seed 42"
+    },
+    "sha256": "9739e7987a25a3a3b328920f48747679d9f8b19095875e774e39d50594ed6335",
+    "prompts_sha256": "629fdc744e04f97d6502e947b6bd4e877eaff06217ac332ae3edb4d3e19401e6",
+    "rates": {
+      "main": {
+        "zipf_s": 0.8,
+        "exact_duplicate_rate": 0.261,
+        "paraphrase_rate": 0.098,
+        "distinct_prompts": 641
+      },
+      "zipf-0": {
+        "zipf_s": 0.0,
+        "exact_duplicate_rate": 0.071,
+        "paraphrase_rate": 0.027,
+        "distinct_prompts": 902
+      },
+      "zipf-0.6": {
+        "zipf_s": 0.6,
+        "exact_duplicate_rate": 0.127,
+        "paraphrase_rate": 0.064,
+        "distinct_prompts": 809
+      },
+      "zipf-1.0": {
+        "zipf_s": 1.0,
+        "exact_duplicate_rate": 0.429,
+        "paraphrase_rate": 0.098,
+        "distinct_prompts": 473
+      },
+      "zipf-1.2": {
+        "zipf_s": 1.2,
+        "exact_duplicate_rate": 0.6,
+        "paraphrase_rate": 0.107,
+        "distinct_prompts": 293
+      }
+    }
+  },
+  "environment": {
+    "host": {
+      "cpu_model": "Intel(R) Core(TM) i7-10510U CPU @ 1.80GHz",
+      "logical_cpus": 8,
+      "memory_gib": 15.5,
+      "kernel": "6.6.87.2-microsoft-standard-WSL2",
+      "wsl": true,
+      "python": "3.14.4",
+      "loadavg": [
+        4.1689453125,
+        2.9365234375,
+        3.78173828125
+      ],
+      "cpu_topology": "CPU CORE SOCKET\n  0    0      0\n  1    0      0\n  2    1      0\n  3    1      0\n  4    2      0\n  5    2      0\n  6    3      0\n  7    3      0\n"
+    },
+    "docker": {
+      "server_version": "29.0.1",
+      "operating_system": "Docker Desktop",
+      "ncpu": 8,
+      "mem_total_gib": 15.5,
+      "other_running_containers": [
+        "lex-api-1",
+        "lex-phoenix-1",
+        "lex-db-1",
+        "portfolio-queue-1",
+        "portfolio-app-1",
+        "back-office-bo-1",
+        "back-office-redis-1",
+        "back-office-pgsql-1",
+        "b2b-portal-laravel.test-1",
+        "primemedia-app",
+        "primemedia-redis",
+        "primemedia-mysql"
+      ]
+    },
+    "git": {
+      "sha": "39b3e8f54db37abe2893b257d73dd8370ea1fc2c",
+      "dirty": true
+    },
+    "images": {
+      "gateway": "",
+      "k6": "k6 v2.0.0 (go1.27.3, linux/amd64)\nExtensions:\n  github.com/phymbert/xk6-sse v0.2.0, k6/x/sse [js]"
+    },
+    "files_sha256": {
+      "config/routing.bench.yaml": "97148cb6269df0592e0247f9835aaf4832723318615b712c7d3d99eecc319bc7",
+      "config/routing.chaos.yaml": "67e8a0e8a2e7a41e018ba53173025ad4b780f311ceda4d6a442bef1d3e5f3b59",
+      "config/routing.costdemo.yaml": "688f8e555a7aaaf9a6bc9d7f6d8d0c911bc18017af66d2f1961ec0ef24a6c261",
+      "config/fake/bench.yaml": "e5d381de7495d26fd0f34d1036fac1a5354511b2c6211edde6b6cd37f91d2e49",
+      "config/fake/chaos.yaml": "bfcb52e9d052c892b4b85456e1403df0f96a49ca850df792384476733116516d",
+      "config/fake/costdemo.yaml": "0c4637a2880d64e885af5de0fe0799d6c609db7d78a14a303c6401ae7c08c5db",
+      "bench/k6/chat_stream.js": "bef2bd9430c9696831f6ab801c5171d119cc463321dbf5b4667b5bfa11657976",
+      "deploy/compose.bench.yaml": "464ed793ef982b63281632e283c8b71638e32a7da12256a0852a97c3ef47ca41"
+    },
+    "fake_profile": "# Upstream behavior for `make bench` (PLAN.md \u00a716.1). These are fake-provider settings,\n# not measurements: TTFT 300 ms, then 100 chunks 20 ms apart (about 2.3 s per stream).\nttft_ms: 300\ninterval_ms: 20\nchunks: 100\n",
+    "cpusets": {
+      "gateway": "0,1",
+      "fake-provider": "2,3",
+      "k6": "4-7",
+      "fake_workers": "2"
+    }
+  },
+  "replays": [
+    {
+      "team": "cd-a-main",
+      "config": "a",
+      "workload": "main",
+      "requests": 1000,
+      "not_ok": 0,
+      "wall_s": 161.9,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm --no-deps -T -e COSTDEMO_KEY -v /home/hp-unix/projects/repositories/llm-gateway/bench/costdemo:/costdemo:ro --entrypoint python setup /costdemo/replay.py --base-url http://gateway:8080 --workload main --simulate"
+    },
+    {
+      "team": "cd-b-main",
+      "config": "b",
+      "workload": "main",
+      "requests": 1000,
+      "not_ok": 0,
+      "wall_s": 162.8,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm --no-deps -T -e COSTDEMO_KEY -v /home/hp-unix/projects/repositories/llm-gateway/bench/costdemo:/costdemo:ro --entrypoint python setup /costdemo/replay.py --base-url http://gateway:8080 --workload main --simulate"
+    },
+    {
+      "team": "cd-c-main",
+      "config": "c",
+      "workload": "main",
+      "requests": 1000,
+      "not_ok": 0,
+      "wall_s": 149.5,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm --no-deps -T -e COSTDEMO_KEY -v /home/hp-unix/projects/repositories/llm-gateway/bench/costdemo:/costdemo:ro --entrypoint python setup /costdemo/replay.py --base-url http://gateway:8080 --workload main --simulate"
+    },
+    {
+      "team": "cd-d-main",
+      "config": "d",
+      "workload": "main",
+      "requests": 1000,
+      "not_ok": 0,
+      "wall_s": 152.0,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm --no-deps -T -e COSTDEMO_KEY -v /home/hp-unix/projects/repositories/llm-gateway/bench/costdemo:/costdemo:ro --entrypoint python setup /costdemo/replay.py --base-url http://gateway:8080 --workload main --simulate"
+    },
+    {
+      "team": "cd-b-zipf-0",
+      "config": "b",
+      "workload": "zipf-0",
+      "requests": 1000,
+      "not_ok": 0,
+      "wall_s": 146.5,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm --no-deps -T -e COSTDEMO_KEY -v /home/hp-unix/projects/repositories/llm-gateway/bench/costdemo:/costdemo:ro --entrypoint python setup /costdemo/replay.py --base-url http://gateway:8080 --workload zipf-0 --simulate"
+    },
+    {
+      "team": "cd-b-zipf-0.6",
+      "config": "b",
+      "workload": "zipf-0.6",
+      "requests": 1000,
+      "not_ok": 0,
+      "wall_s": 135.2,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm --no-deps -T -e COSTDEMO_KEY -v /home/hp-unix/projects/repositories/llm-gateway/bench/costdemo:/costdemo:ro --entrypoint python setup /costdemo/replay.py --base-url http://gateway:8080 --workload zipf-0.6 --simulate"
+    },
+    {
+      "team": "cd-b-zipf-1.0",
+      "config": "b",
+      "workload": "zipf-1.0",
+      "requests": 1000,
+      "not_ok": 0,
+      "wall_s": 88.7,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm --no-deps -T -e COSTDEMO_KEY -v /home/hp-unix/projects/repositories/llm-gateway/bench/costdemo:/costdemo:ro --entrypoint python setup /costdemo/replay.py --base-url http://gateway:8080 --workload zipf-1.0 --simulate"
+    },
+    {
+      "team": "cd-b-zipf-1.2",
+      "config": "b",
+      "workload": "zipf-1.2",
+      "requests": 1000,
+      "not_ok": 0,
+      "wall_s": 65.8,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm --no-deps -T -e COSTDEMO_KEY -v /home/hp-unix/projects/repositories/llm-gateway/bench/costdemo:/costdemo:ro --entrypoint python setup /costdemo/replay.py --base-url http://gateway:8080 --workload zipf-1.2 --simulate"
+    }
+  ],
+  "finished_at": "2026-11-30T22:49:28+00:00"
+}

@@ -1,0 +1,6 @@
+# Upstream behavior for `make chaos` (PLAN.md §16.2): TTFT 300 ms, then 50 chunks 40 ms
+# apart (about 2.3 s per stream, like the bench profile, with half the chunks so one
+# worker serves 100 streams with room to spare). Settings, not measurements.
+ttft_ms: 300
+interval_ms: 40
+chunks: 50

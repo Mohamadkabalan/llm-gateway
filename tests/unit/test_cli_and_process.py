@@ -44,6 +44,16 @@ def test_invalid_settings_exit_code(
     assert "SWITCHBOARD_PORT" in capsys.readouterr().err
 
 
+def test_empty_variables_count_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Compose passes `${SWITCHBOARD_ALERT_WEBHOOK_URL:-}` as an empty string
+    # (deploy/compose.prod.yaml); it must mean "no webhook", not an invalid URL.
+    monkeypatch.setenv("SWITCHBOARD_ALERT_WEBHOOK_URL", "")
+    monkeypatch.setenv("SWITCHBOARD_OTLP_ENDPOINT", "")
+    settings = Settings()
+    assert settings.alert_webhook_url is None
+    assert settings.otlp_endpoint is None
+
+
 def test_serve_with_invalid_config_exits_nonzero(tmp_path: Path) -> None:
     bad = tmp_path / "routing.yaml"
     bad.write_text(MINIMAL_CONFIG + "bogus: true\n")

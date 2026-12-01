@@ -1,6 +1,6 @@
 # Switchboard: implementation plan
 
-**Status:** approved 2026-11-27. **Progress:** Phases 0–7 complete. The Phase 1 decision gate (§0.1) is still open: it needs a benchmark run on a quiet machine. Phase notes are in §20. You chose Python, a Next.js admin UI and the repo name `llm-gateway`, and left the other open questions to me; §20 records how I resolved them. Measured results live in `bench/results/` and the ADRs, each with the command that produced it. Every other number in this file is a provider fact (with a source), a config default, or an explicit *target*.
+**Status:** approved 2026-11-27. **Progress:** Phases 0–8 complete. Three things wait on you (Phase 8 notes): the Phase 1 decision gate (§0.1) needs `make bench` on a quiet machine; the real-Claude step of the definition of done and `make cost-demo-live` need an Anthropic key; and CI goes green once the repository has a GitHub remote. Phase notes are in §20. You chose Python, a Next.js admin UI and the repo name `llm-gateway`, and left the other open questions to me; §20 records how I resolved them. Measured results live in `bench/results/` and the ADRs, each with the command that produced it. Every other number in this file is a provider fact (with a source), a config default, or an explicit *target*.
 
 Switchboard is a self-hostable LLM gateway. Apps call one OpenAI-compatible endpoint with a virtual key. The gateway:
 
@@ -1150,6 +1150,9 @@ At the end of every phase I run `make lint` and `make test`, fix what fails, wri
 | 0011 | k6 + xk6-sse for load testing |
 | 0012 | aiohttp as the upstream transport (Phase 1) |
 | 0013 | Config reload by content checks, not file events (Phase 3) |
+| 0014 | Guardrails filter answers through one streaming interface (Phase 7) |
+| 0015 | Single-VM deploy with Docker Compose behind Caddy (Phase 8) |
+| 0016 | Published numbers generated from raw results, with noisy runs flagged (Phase 8) |
 
 ---
 
@@ -1572,3 +1575,135 @@ run that produced them; raw files are in `bench/results/`.
     split across three chunks, streaming and not.
   - Playwright: create a prompt, save version 2, label it, see the diff, fetch it
     through the gateway.
+
+### Phase 8 notes (2026-11-30)
+
+- **What the Phase 8 code covers.**
+  - `bench/run.py` and `bench/report.py`:
+    - both upstream paths (OpenAI pass-through and Anthropic translation), each
+      against a direct baseline in its own wire format;
+    - a capacity mode (constant arrival rate, stepped up until the gateway misses the
+      §16.1 targets);
+    - tracing on at 10%, as in production. That settles the Phase 7 open item.
+  - `bench/chaos.py` and `bench/chaos_report.py`: the §16.2 chaos test, with SVG charts
+    from `bench/svgchart.py` (no plotting dependency; light and dark themes).
+  - `bench/costdemo/`: the dolly-15k workload builder, a standard-library replay client
+    that runs inside the bench network, the runner (simulated and `--live`), and the
+    ledger report.
+  - `bench/docs.py` (`make benchmarks-doc`): generates `docs/BENCHMARKS.md`, the chaos
+    charts, and the README's headline block, from `bench/results/` only.
+  - Deploy: `deploy/compose.prod.yaml`, `deploy/Caddyfile`, `deploy/prod.env.example`,
+    the read-only Grafana role, and `docs/DEPLOY.md`.
+  - The README rewrite, ADR-0014 to 0016, `scripts/walkthrough.py` and
+    `docs/WALKTHROUGH.md`.
+  - The CI smoke load test (`make bench-smoke`).
+- **Two gateway bugs the measurements found, both fixed with tests.**
+  - **The semantic cache never hit when a tag rule had no `model` condition.** The
+    cache's own embedding call is routed with the caller's key and tags, so a rule such
+    as `when: { tags_any: [...] }` caught it and sent it to a chat alias. Every lookup
+    then failed as `model_kind_mismatch`, was logged as `cache.degraded`, and the
+    request was served uncached. A rule now only matches requests of the kind its
+    route serves (`routing/table.py`; ROUTING.md says so). The first cost-demo run
+    showed 0 semantic hits; the rerun shows 72 of 113 paraphrases served from the cache.
+  - **An empty environment variable was a startup error.** Compose passes an unset
+    `${SWITCHBOARD_ALERT_WEBHOOK_URL:-}` as `""`, which is not a URL, so the production
+    stack's gateways never became healthy. Empty variables now count as unset
+    (`env_ignore_empty`).
+- **Cost demo.** The plan said 1,000 sampled prompts; the build is:
+  - **Catalog and workloads.** A catalog of 5,000 dolly records (seed 42). The main
+    workload draws by Zipf with s = 0.8: 26.1% exact duplicates and 9.8% lexical
+    paraphrases. The sensitivity workloads use s = 0, 0.6, 1.0 and 1.2.
+  - **Simulated answers.** The fake answers through the real Anthropic translation with
+    the reference answer's length.
+  - **Semantic cache.** It embeds with a bag-of-words fake (`fake-embed-bow`), so
+    configuration D is labelled illustrative.
+  - **Sensitivity from the ledger.** The sensitivity table runs configuration B only.
+    The uncached cost comes from the ledger as cost plus `saved_usd`, which the report
+    checks against configuration A on the main workload: equal to the nano-dollar.
+  - **Requests are sequential.** The replay is one request at a time, so which requests
+    hit is deterministic.
+  - **Results** (`bench/results/costdemo-20261130T222840Z-39b3e8f`). Cost of the same
+    1,000 requests:
+    - (A) Sonnet only: $1.27;
+    - (B) with the exact cache: $0.94 (−26%);
+    - (C) also routing 78% of prompts to Haiku: $0.31 (−76%);
+    - (D) also with the semantic cache: $0.27 (−79%).
+
+    Zero errors across 8,000 requests.
+  - **Live mode.** `make cost-demo-live` is built (pilot, projection, `APPROVE_USD`,
+    per-team hard budgets) and **not run**: there is no provider key here, and the spend
+    is yours to approve (§20).
+- **Chaos.**
+  - **A starting transient.** The first trial showed one: 100 streams starting at once
+    on a cold gateway hit the 3 s first-token timeout. Each run now has 10 s of light
+    warm-up.
+  - **Phases by end time.** "Before the fault" counts requests that *ended* before it,
+    so streams the kill cut off mid-answer count against the fault. Those streams
+    cannot fall back: a committed stream has already sent text (ADR-0003).
+  - **Real provider names.** The chaos config reuses the provider names that have
+    price rows (`fake-anthropic`, `fake`), because the pricing file is immutable once
+    committed.
+  - **Results** (`bench/results/chaos-20261130T224951Z-39b3e8f`, 100 streams, 6 min per
+    run). While the primary was down, 98.9% of streams succeeded with fallback against
+    0.1% without (kill), and 100% against 1.4% (degrade). Every failure with fallback on
+    was a stream already answering when its upstream died.
+  - **The run showed something the plan did not predict: recovery is slow without a
+    fallback.** The breaker's cooldown doubled at each failed probe (30, 60, 120 s), so
+    after the heal the primary was retried only about 110 s later, and only 5–7% of
+    requests succeeded in that time. Fallback hides this entirely. A shorter
+    `max_cooldown` would shorten the wait, at the cost of more probes against a
+    provider that is still down. The report explains it, and the default is unchanged.
+  - **The baseline was slow.** p95 time to first token was 1.6–1.9 s before any fault,
+    against the fake's 300 ms: one gateway process on two pinned cores of a busy laptop
+    is saturated by 100 streams (about 36 per second). The run is flagged noisy, and its
+    success rates, not its latencies, are the result.
+- **Deploy.**
+  - **Tested locally.** `compose.prod.yaml` ran on loopback ports with `*.localhost`
+    names (Caddy's internal CA). Through Caddy, the checks were:
+    - HTTPS `/ready` returns 200;
+    - `/metrics` returns 404;
+    - an unauthenticated `/v1` call returns 401;
+    - HTTP redirects to HTTPS;
+    - a stream passes through;
+    - requests spread over both replicas.
+  - **Grafana's database access.** Grafana queries the ledger as `grafana_reader`.
+    That role is refused `api_keys` and `admin_users`, and cannot write.
+- **CI.** The docker job runs `make bench-smoke`: k6, 10 streams for 30 s through the
+  stack. It asserts zero failed streams and uploads its summary, and it does not gate
+  on latency. It uses its own key (team `smoke`; `make secrets` adds
+  `SWITCHBOARD_SMOKE_KEY`), so it never spends the demo team's budget.
+- **Gateway overhead: the decision gate is missed by a wide margin (ADR-0001).**
+  - **Throughput.** One process saturates at about 30 completed streams per second, or
+    3,000 chunks per second: 31/s at 200 streams against 78/s direct.
+  - **Latency.** p99 added time to first token at 200 streams is +4.6 s, against the
+    25 ms target.
+  - **Where the CPU goes.** A py-spy profile puts about 64% of the CPU in the per-chunk
+    I/O path: uvicorn's socket write, the event loop and aiohttp. Switchboard's own code
+    takes 24%, with no frame above 2%.
+  - **What the runs are worth.** They come from the busy laptop and are flagged noisy;
+    the capacity search failed at its first rate (20/s).
+  - **Where the analysis lives.** ADR-0001 has the analysis and four options; the
+    recommendation is a quiet VM first, then the two cheapest hot-path changes.
+  - **Profiling.** `bench.run --profile` (`bench/profile_gateway.sh`) samples the
+    gateway during runs.
+  - The full `make bench` matrix (three repetitions) has not run: on this machine it
+    would take 2.5 hours to produce more noisy numbers. The published overhead run is
+    the same matrix with one repetition of 60 s, and its directory records that command.
+- **Acceptance.**
+  - **The definition of done from a clean copy** (`docs/WALKTHROUGH.md`, generated by
+    `scripts/walkthrough.py`):
+    - `make up`;
+    - a virtual key;
+    - the OpenAI Python SDK streaming through the Anthropic translation;
+    - the ledger row, the cost counter and the TTFT histogram, queried through
+      Grafana's own datasources;
+    - the bench harness producing its tables.
+
+    Streaming from real Claude needs an Anthropic key, which this environment does not
+    have: `scripts/walkthrough.py --anthropic` reruns it with `model="smart"`.
+  - **Every number traces to its run.** Every number in BENCHMARKS.md and in the
+    README's *Measured* table is generated by `make benchmarks-doc` from a run under
+    `bench/results/`, which records its command. A unit test checks the README's
+    markers.
+  - **CI is not green yet, for want of a remote** (Phase 0). Locally, every job's
+    commands pass, including the new `make bench-smoke`.

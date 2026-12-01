@@ -28,8 +28,8 @@ datasources:
         datasourceUid: prometheus
 
   # The usage ledger, for the cost dashboard's tables (recent requests link to traces).
-  # Local stack: the application's own role. A production deployment should give
-  # Grafana a read-only role instead (docs/DEPLOY.md, Phase 8).
+  # The local stack signs in with the application's role; compose.prod.yaml uses the
+  # read-only grafana_reader role (deploy/postgres/grafana-reader.sql, docs/DEPLOY.md).
   - name: Ledger
     uid: postgres
     type: grafana-postgresql-datasource

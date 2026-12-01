@@ -1,0 +1,7 @@
+# Upstream behavior for `make cost-demo` (PLAN.md §16.3). Settings, not measurements.
+# Each request sets its own answer length (`chunks`, the dataset reference answer's
+# length in tokens), so only the timing lives here: a short first-token delay and fast
+# chunks, so 1,000 requests replay in a few minutes. Latencies in the cost demo are
+# therefore simulated; cache hits are compared with these misses, not with real models.
+ttft_ms: 100
+interval_ms: 0.5

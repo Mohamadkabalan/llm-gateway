@@ -57,6 +57,27 @@ def test_crafted_angle_embeddings_have_the_chosen_similarity(a: float, b: float)
     assert embedding("@angle:x", 8) != [1.0, 0.0, *([0.0] * 6)]  # not a valid angle: hashed
 
 
+def _cosine(x: list[float], y: list[float]) -> float:
+    return sum(p * q for p, q in zip(x, y, strict=True))
+
+
+def test_bag_of_words_embeddings_put_lexical_paraphrases_close() -> None:
+    def bow(text: str) -> list[float]:
+        return embedding(text, 1536, "fake-embed-bow")
+
+    original = "Which of the following is a polygon: circle, square, sphere or cube?"
+    paraphrase = (
+        "Quick question - which of the following is a polygon: circle, square, sphere or cube"
+    )
+    other = "Which of the following animals is a mammal: shark, dolphin or trout?"
+    assert _cosine(bow(original), bow(original.upper())) == pytest.approx(1.0)
+    assert _cosine(bow(original), bow(paraphrase)) > 0.9
+    assert _cosine(bow(original), bow(other)) < 0.6
+    assert abs(sum(x * x for x in bow(original)) - 1) < 1e-9
+    assert bow("") == embedding("", 1536)  # no words: the text hash
+    assert embedding(original, 64) != embedding(original, 64, "fake-embed-bow")
+
+
 @pytest.fixture
 async def fake_client() -> AsyncIterator[httpx.AsyncClient]:
     app = FakeProvider(seed=1)

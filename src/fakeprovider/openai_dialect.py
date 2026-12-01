@@ -210,10 +210,16 @@ def error_frame(message: str) -> bytes:
 
 
 _ANGLE_RE = re.compile(r"^@angle:(-?\d+(?:\.\d+)?)(?:\s|$)")
+_WORD_RE = re.compile(r"[a-z0-9]+")
+BOW_MODEL_PREFIX = "fake-embed-bow"
 
 
-def embedding(text: str, dimensions: int) -> list[float]:
+def embedding(text: str, dimensions: int, model: str = "fake-embed") -> list[float]:
     """Deterministic unit vector derived from the text (same text → same vector).
+
+    Models named ``fake-embed-bow*`` embed a bag of words instead (see ``bow_embedding``),
+    so texts sharing most of their words are close, the way a real embedding model puts
+    a paraphrase near its original. Every other model hashes the whole text.
 
     Crafted vectors for tests: text starting with ``@angle:<degrees>`` embeds as the unit
     vector at that angle in the plane of the first two axes, so two such texts have
@@ -223,9 +229,30 @@ def embedding(text: str, dimensions: int) -> list[float]:
     if (match := _ANGLE_RE.match(text)) is not None and dimensions >= 2:
         radians = math.radians(float(match.group(1)))
         return [math.cos(radians), math.sin(radians), *([0.0] * (dimensions - 2))]
+    if model.startswith(BOW_MODEL_PREFIX):
+        return bow_embedding(text, dimensions)
     rng = random.Random(hashlib.sha256(text.encode()).digest())  # noqa: S311 (not crypto)
     vector = [rng.gauss(0, 1) for _ in range(dimensions)]
     norm = sum(x * x for x in vector) ** 0.5 or 1.0
+    return [x / norm for x in vector]
+
+
+def bow_embedding(text: str, dimensions: int) -> list[float]:
+    """Feature-hashed bag of lowercase words, L2-normalized.
+
+    Cosine similarity is the overlap of the two word multisets, so "Please tell me what
+    a polygon is" and "what is a polygon" are close while "what is a dog" is not. It
+    stands in for a semantic embedding in the cost demo (bench/costdemo), whose
+    paraphrases are lexical; it understands nothing.
+    """
+    vector = [0.0] * dimensions
+    for word in _WORD_RE.findall(text.lower()):
+        digest = hashlib.blake2b(word.encode(), digest_size=8).digest()
+        bucket = int.from_bytes(digest[:4], "little") % dimensions
+        vector[bucket] += 1.0 if digest[4] & 1 else -1.0
+    norm = sum(x * x for x in vector) ** 0.5
+    if norm == 0:
+        return embedding(text, dimensions)  # no words: fall back to the text hash
     return [x / norm for x in vector]
 
 

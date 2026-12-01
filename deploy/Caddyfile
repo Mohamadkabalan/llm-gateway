@@ -1,0 +1,64 @@
+# Caddy in front of Switchboard (deploy/compose.prod.yaml; docs/DEPLOY.md). Certificates
+# come from Let's Encrypt automatically once the three names resolve to this host.
+{
+	email {$SB_ACME_EMAIL}
+}
+
+(common) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+# The data plane: the OpenAI-compatible API, for applications.
+{$SB_API_DOMAIN} {
+	import common
+	request_body {
+		max_size 32MB
+	}
+	@api path /v1/* /health /ready
+	handle @api {
+		reverse_proxy {
+			# Every gateway replica, found by DNS, so scaling needs no edit here.
+			dynamic a {
+				name gateway
+				port 8080
+				refresh 10s
+			}
+			lb_policy least_conn
+			# A replica that is restarting refuses connections; try another one. Nothing
+			# was sent, so retrying a POST is safe.
+			lb_try_duration 5s
+			fail_duration 30s
+			# Server-sent events go out as they arrive.
+			flush_interval -1
+		}
+	}
+	# Metrics (:9100) and everything else stay internal.
+	handle {
+		respond 404
+	}
+}
+
+# The admin UI, for people. Restrict it to your own networks with SB_ADMIN_ALLOW.
+{$SB_ADMIN_DOMAIN} {
+	import common
+	@outside not remote_ip {$SB_ADMIN_ALLOW}
+	respond @outside 403
+	reverse_proxy admin-ui:3000
+}
+
+# Grafana, for people: the same allowlist, then Grafana's own sign-in.
+{$SB_GRAFANA_DOMAIN} {
+	import common
+	@outside not remote_ip {$SB_ADMIN_ALLOW}
+	respond @outside 403
+	reverse_proxy grafana:3000
+}

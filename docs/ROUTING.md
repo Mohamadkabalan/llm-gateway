@@ -10,7 +10,9 @@ Provider-specific translation is in [PROVIDERS.md](PROVIDERS.md).
 1. **Resolve.** The request's `model` must be an alias (`smart`) or a concrete
    `provider/model`. Anything else is a 404.
 2. **Rules.** The first matching rule may send the request to another alias or to an
-   inline route.
+   inline route. A rule only matches requests its route can serve: a rule that sends
+   to a chat alias never catches an embedding request, including the one a
+   semantic-cache lookup makes with the caller's key and tags.
 3. **Pick the primary.** One of the route's `targets`, by weight, at random or (with
    `sticky`) by a stable hash.
 4. **Candidates.** The primary, then the route's `fallbacks` (the primary is not

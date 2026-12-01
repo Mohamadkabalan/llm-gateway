@@ -6,7 +6,9 @@ Adds, only if missing or empty:
 * ``SWITCHBOARD_DEMO_KEY``: a virtual key (``sb_live_…``) that ``make up`` registers in
   team ``demo``;
 * ``SWITCHBOARD_ADMIN_PASSWORD``: the password of the admin UI user ``admin``, which
-  ``make up`` creates if it does not exist.
+  ``make up`` creates if it does not exist;
+* ``SWITCHBOARD_SMOKE_KEY``: a virtual key that ``make bench-smoke`` registers in team
+  ``smoke``, so the smoke load test never spends the demo team's budget.
 
 Existing values are never changed (a new pepper would invalidate every key). Uses only
 the standard library, so it runs before ``uv sync``.
@@ -25,6 +27,7 @@ def _generators() -> dict[str, str]:
         "SWITCHBOARD_KEY_PEPPER": secrets.token_urlsafe(48),
         "SWITCHBOARD_DEMO_KEY": "sb_live_" + "".join(secrets.choice(_ALPHABET) for _ in range(43)),
         "SWITCHBOARD_ADMIN_PASSWORD": secrets.token_urlsafe(18),
+        "SWITCHBOARD_SMOKE_KEY": "sb_live_" + "".join(secrets.choice(_ALPHABET) for _ in range(43)),
     }
 
 

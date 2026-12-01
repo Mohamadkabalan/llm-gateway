@@ -1,0 +1,183 @@
+# HELP python_gc_objects_collected_total Objects collected during gc
+# TYPE python_gc_objects_collected_total counter
+python_gc_objects_collected_total{generation="0"} 1553.0
+python_gc_objects_collected_total{generation="1"} 561.0
+python_gc_objects_collected_total{generation="2"} 0.0
+# HELP python_gc_objects_uncollectable_total Uncollectable objects found during GC
+# TYPE python_gc_objects_uncollectable_total counter
+python_gc_objects_uncollectable_total{generation="0"} 0.0
+python_gc_objects_uncollectable_total{generation="1"} 0.0
+python_gc_objects_uncollectable_total{generation="2"} 0.0
+# HELP python_gc_collections_total Number of times this generation was collected
+# TYPE python_gc_collections_total counter
+python_gc_collections_total{generation="0"} 91.0
+python_gc_collections_total{generation="1"} 8.0
+python_gc_collections_total{generation="2"} 0.0
+# HELP python_info Python platform information
+# TYPE python_info gauge
+python_info{implementation="CPython",major="3",minor="14",patchlevel="9",version="3.14.9"} 1.0
+# HELP process_virtual_memory_bytes Virtual memory size in bytes.
+# TYPE process_virtual_memory_bytes gauge
+process_virtual_memory_bytes 6.56412672e+08
+# HELP process_resident_memory_bytes Resident memory size in bytes.
+# TYPE process_resident_memory_bytes gauge
+process_resident_memory_bytes 1.05918464e+08
+# HELP process_start_time_seconds Start time of the process since unix epoch in seconds.
+# TYPE process_start_time_seconds gauge
+process_start_time_seconds 1.796081986e+09
+# HELP process_cpu_seconds_total Total user and system CPU time spent in seconds.
+# TYPE process_cpu_seconds_total counter
+process_cpu_seconds_total 7.02
+# HELP process_open_fds Number of open file descriptors.
+# TYPE process_open_fds gauge
+process_open_fds 19.0
+# HELP process_max_fds Maximum number of open file descriptors.
+# TYPE process_max_fds gauge
+process_max_fds 65536.0
+# HELP switchboard_requests_total Requests that reached routing, by final outcome and cache status (hit, semantic_hit, miss, bypass, disabled). A cache hit is labelled with the model that originally produced the answer.
+# TYPE switchboard_requests_total counter
+# HELP switchboard_request_duration_seconds Time from request received to response complete (whole stream for streaming). Upstream-served requests only; cache hits are in switchboard_cache_hit_duration_seconds.
+# TYPE switchboard_request_duration_seconds histogram
+# HELP switchboard_ttft_seconds Streaming only: time from request received to the first content chunk sent.
+# TYPE switchboard_ttft_seconds histogram
+# HELP switchboard_gateway_overhead_seconds Time spent in the gateway itself. pre_upstream: request received to upstream request sent. first_chunk_forward: first content bytes read from upstream to first chunk written to the client.
+# TYPE switchboard_gateway_overhead_seconds histogram
+switchboard_gateway_overhead_seconds_bucket{le="0.0001",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.00025",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.0005",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.00075",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.001",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.0015",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.002",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.003",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.005",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.0075",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.01",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.015",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.025",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.05",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.1",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.25",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="+Inf",phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_count{phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_sum{phase="pre_upstream"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.0001",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.00025",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.0005",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.00075",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.001",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.0015",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.002",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.003",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.005",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.0075",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.01",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.015",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.025",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.05",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.1",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="0.25",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_bucket{le="+Inf",phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_count{phase="first_chunk_forward"} 0.0
+switchboard_gateway_overhead_seconds_sum{phase="first_chunk_forward"} 0.0
+# HELP switchboard_gateway_overhead_seconds_created Time spent in the gateway itself. pre_upstream: request received to upstream request sent. first_chunk_forward: first content bytes read from upstream to first chunk written to the client.
+# TYPE switchboard_gateway_overhead_seconds_created gauge
+switchboard_gateway_overhead_seconds_created{phase="pre_upstream"} 1.7960819931517057e+09
+switchboard_gateway_overhead_seconds_created{phase="first_chunk_forward"} 1.79608199315178e+09
+# HELP switchboard_inflight_requests Chat completion requests currently being served (each holds an upstream stream).
+# TYPE switchboard_inflight_requests gauge
+switchboard_inflight_requests 0.0
+# HELP switchboard_config_info Always 1; the label is the active routing config hash.
+# TYPE switchboard_config_info gauge
+switchboard_config_info{version="784e71c409cf"} 1.0
+# HELP switchboard_attempts_total Upstream attempts by outcome: success, an error kind (overloaded, timeout, ...), circuit_open (skipped without a call), refusal, or cancelled (a hedge that lost, or the client left).
+# TYPE switchboard_attempts_total counter
+# HELP switchboard_retries_total Retries of the same target, by the error that caused them.
+# TYPE switchboard_retries_total counter
+# HELP switchboard_retry_budget_exhausted_total Retries not made because the provider's retry budget was spent.
+# TYPE switchboard_retry_budget_exhausted_total counter
+# HELP switchboard_fallbacks_total Moves from a failed candidate to the next one, by the error that caused them.
+# TYPE switchboard_fallbacks_total counter
+# HELP switchboard_hedges_total Hedged requests: won (the hedge served), lost (the primary served), skipped (the route's hedge ratio was reached).
+# TYPE switchboard_hedges_total counter
+# HELP switchboard_breaker_state Circuit breaker state as this replica last saw it: 0 closed, 1 half-open, 2 open.
+# TYPE switchboard_breaker_state gauge
+switchboard_breaker_state{model="fake/fake-chat"} 0.0
+switchboard_breaker_state{model="fake-anthropic/fake-claude"} 0.0
+# HELP switchboard_breaker_transitions_total Circuit breaker transitions caused by this replica, by the state entered.
+# TYPE switchboard_breaker_transitions_total counter
+# HELP switchboard_config_reloads_total Routing config reloads by trigger (watch, signal) and result (success, unchanged, error).
+# TYPE switchboard_config_reloads_total counter
+# HELP switchboard_auth_failures_total Rejected API keys by reason: malformed, unknown, revoked, expired.
+# TYPE switchboard_auth_failures_total counter
+# HELP switchboard_ratelimit_rejections_total Requests refused by a rate limit, by scope (key, team) and limit (rpm, tpm).
+# TYPE switchboard_ratelimit_rejections_total counter
+# HELP switchboard_budget_blocks_total Requests refused because a hard monthly budget would be exceeded, by scope.
+# TYPE switchboard_budget_blocks_total counter
+# HELP switchboard_budget_alerts_total Soft budget alerts fired (at most one per scope and month), by scope.
+# TYPE switchboard_budget_alerts_total counter
+# HELP switchboard_budget_utilization_ratio A team's spend this month over its hard budget, as of its last settled request.
+# TYPE switchboard_budget_utilization_ratio gauge
+# HELP switchboard_tokens_total Tokens reported by providers, by type: input, cache_read, cache_write, output, reasoning (reasoning is part of output).
+# TYPE switchboard_tokens_total counter
+# HELP switchboard_cost_usd_total Spend in USD at the active pricing version, by team, provider and model.
+# TYPE switchboard_cost_usd_total counter
+# HELP switchboard_usage_queue_depth Usage events waiting to be written to Postgres.
+# TYPE switchboard_usage_queue_depth gauge
+switchboard_usage_queue_depth 0.0
+# HELP switchboard_usage_events_written_total Usage events written to Postgres.
+# TYPE switchboard_usage_events_written_total counter
+switchboard_usage_events_written_total 0.0
+# HELP switchboard_usage_events_written_created Usage events written to Postgres.
+# TYPE switchboard_usage_events_written_created gauge
+switchboard_usage_events_written_created 1.7960819931527033e+09
+# HELP switchboard_usage_events_dropped_total Usage events dropped because the queue was full.
+# TYPE switchboard_usage_events_dropped_total counter
+switchboard_usage_events_dropped_total 0.0
+# HELP switchboard_usage_events_dropped_created Usage events dropped because the queue was full.
+# TYPE switchboard_usage_events_dropped_created gauge
+switchboard_usage_events_dropped_created 1.7960819931527169e+09
+# HELP switchboard_usage_write_errors_total Failed usage batch writes (each is retried).
+# TYPE switchboard_usage_write_errors_total counter
+switchboard_usage_write_errors_total 0.0
+# HELP switchboard_usage_write_errors_created Failed usage batch writes (each is retried).
+# TYPE switchboard_usage_write_errors_created gauge
+switchboard_usage_write_errors_created 1.7960819931527283e+09
+# HELP switchboard_degraded_total Requests served with a subsystem degraded: limits (Redis unavailable at admission), settlement, auth (a stale cached key served while the store is down).
+# TYPE switchboard_degraded_total counter
+# HELP switchboard_cache_lookups_total Cache lookups by tier (exact, semantic) and result: hit, miss, stale (older than the client's max-age), skipped (semantic: the final turn is not plain user text), error (the store or the embedding call failed; the request is served uncached).
+# TYPE switchboard_cache_lookups_total counter
+# HELP switchboard_cache_writes_total Answers written to the cache, by tier and result (stored, error).
+# TYPE switchboard_cache_writes_total counter
+# HELP switchboard_cache_saved_usd_total What cache hits saved: the original cost of every answer served from the cache.
+# TYPE switchboard_cache_saved_usd_total counter
+# HELP switchboard_cache_semantic_similarity Cosine similarity of the nearest semantic-cache candidate per lookup, hit or not; use it to choose a route's threshold.
+# TYPE switchboard_cache_semantic_similarity histogram
+switchboard_cache_semantic_similarity_bucket{le="0.5"} 0.0
+switchboard_cache_semantic_similarity_bucket{le="0.6"} 0.0
+switchboard_cache_semantic_similarity_bucket{le="0.7"} 0.0
+switchboard_cache_semantic_similarity_bucket{le="0.8"} 0.0
+switchboard_cache_semantic_similarity_bucket{le="0.85"} 0.0
+switchboard_cache_semantic_similarity_bucket{le="0.9"} 0.0
+switchboard_cache_semantic_similarity_bucket{le="0.925"} 0.0
+switchboard_cache_semantic_similarity_bucket{le="0.95"} 0.0
+switchboard_cache_semantic_similarity_bucket{le="0.96"} 0.0
+switchboard_cache_semantic_similarity_bucket{le="0.97"} 0.0
+switchboard_cache_semantic_similarity_bucket{le="0.98"} 0.0
+switchboard_cache_semantic_similarity_bucket{le="0.99"} 0.0
+switchboard_cache_semantic_similarity_bucket{le="0.995"} 0.0
+switchboard_cache_semantic_similarity_bucket{le="1.0"} 0.0
+switchboard_cache_semantic_similarity_bucket{le="+Inf"} 0.0
+switchboard_cache_semantic_similarity_count 0.0
+switchboard_cache_semantic_similarity_sum 0.0
+# HELP switchboard_cache_semantic_similarity_created Cosine similarity of the nearest semantic-cache candidate per lookup, hit or not; use it to choose a route's threshold.
+# TYPE switchboard_cache_semantic_similarity_created gauge
+switchboard_cache_semantic_similarity_created 1.7960819931527898e+09
+# HELP switchboard_cache_hit_duration_seconds Time from request received to a cached answer sent, by tier.
+# TYPE switchboard_cache_hit_duration_seconds histogram
+# HELP switchboard_guardrail_actions_total What guardrails did, by guardrail, stage (request, response) and action: rewritten (a request changed), redacted (one per match), blocked.
+# TYPE switchboard_guardrail_actions_total counter
+# HELP switchboard_prompt_resolutions_total Prompt registry lookups by result: rendered (prompt_ref in a chat request), fetched (GET /v1/prompts), not_found, invalid_variables, unavailable.
+# TYPE switchboard_prompt_resolutions_total counter
+# HELP switchboard_thinking_passback_total Thinking-block pass-back for Anthropic tool loops. hit: stored blocks were sent; miss: nothing stored; mismatch: the client's history differed from what was stored; stored: a response's blocks were saved; error: the store was unavailable.
+# TYPE switchboard_thinking_passback_total counter

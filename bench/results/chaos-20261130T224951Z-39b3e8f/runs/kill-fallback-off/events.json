@@ -1,0 +1,20 @@
+[
+  {
+    "event": "load_started",
+    "t": 1796079472.8924308
+  },
+  {
+    "event": "fault",
+    "t": 1796079592.9537601,
+    "action": "docker compose kill fake-primary"
+  },
+  {
+    "event": "heal",
+    "t": 1796079712.879436,
+    "action": "docker compose start fake-primary"
+  },
+  {
+    "event": "load_finished",
+    "t": 1796079846.4452972
+  }
+]

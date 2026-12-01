@@ -1,0 +1,191 @@
+{
+  "kind": "capacity",
+  "started_at": "2026-11-30T23:39:15+00:00",
+  "command": "uv run python -m bench.run --mode capacity --reps 1 --warmup 15 --duration 60",
+  "parameters": {
+    "mode": "capacity",
+    "levels": [
+      50,
+      200,
+      500
+    ],
+    "rates": [
+      20,
+      40,
+      60,
+      80,
+      100,
+      120,
+      160,
+      200
+    ],
+    "reps": 1,
+    "warmup_s": 15,
+    "duration_s": 60,
+    "prompt_tokens": 500,
+    "paths": [
+      "openai",
+      "anthropic"
+    ],
+    "targets": [
+      "direct",
+      "gateway"
+    ]
+  },
+  "environment": {
+    "host": {
+      "cpu_model": "Intel(R) Core(TM) i7-10510U CPU @ 1.80GHz",
+      "logical_cpus": 8,
+      "memory_gib": 15.5,
+      "kernel": "6.6.87.2-microsoft-standard-WSL2",
+      "wsl": true,
+      "python": "3.14.4",
+      "loadavg": [
+        7.73681640625,
+        7.06787109375,
+        6.68798828125
+      ],
+      "cpu_topology": "CPU CORE SOCKET\n  0    0      0\n  1    0      0\n  2    1      0\n  3    1      0\n  4    2      0\n  5    2      0\n  6    3      0\n  7    3      0\n"
+    },
+    "docker": {
+      "server_version": "29.0.1",
+      "operating_system": "Docker Desktop",
+      "ncpu": 8,
+      "mem_total_gib": 15.5,
+      "other_running_containers": [
+        "lex-api-1",
+        "lex-phoenix-1",
+        "lex-db-1",
+        "portfolio-queue-1",
+        "portfolio-app-1",
+        "back-office-bo-1",
+        "back-office-redis-1",
+        "back-office-pgsql-1",
+        "b2b-portal-laravel.test-1",
+        "primemedia-app",
+        "primemedia-redis",
+        "primemedia-mysql"
+      ]
+    },
+    "git": {
+      "sha": "39b3e8f54db37abe2893b257d73dd8370ea1fc2c",
+      "dirty": true
+    },
+    "images": {
+      "gateway": "sha256:3a6e70f00c08649482e56843e6107e757d29f876649c2232e16ebcc6f1999877",
+      "k6": "k6 v2.0.0 (go1.27.3, linux/amd64)\nExtensions:\n  github.com/phymbert/xk6-sse v0.2.0, k6/x/sse [js]"
+    },
+    "files_sha256": {
+      "config/routing.bench.yaml": "97148cb6269df0592e0247f9835aaf4832723318615b712c7d3d99eecc319bc7",
+      "config/routing.chaos.yaml": "67e8a0e8a2e7a41e018ba53173025ad4b780f311ceda4d6a442bef1d3e5f3b59",
+      "config/routing.costdemo.yaml": "688f8e555a7aaaf9a6bc9d7f6d8d0c911bc18017af66d2f1961ec0ef24a6c261",
+      "config/fake/bench.yaml": "e5d381de7495d26fd0f34d1036fac1a5354511b2c6211edde6b6cd37f91d2e49",
+      "config/fake/chaos.yaml": "bfcb52e9d052c892b4b85456e1403df0f96a49ca850df792384476733116516d",
+      "config/fake/costdemo.yaml": "0c4637a2880d64e885af5de0fe0799d6c609db7d78a14a303c6401ae7c08c5db",
+      "bench/k6/chat_stream.js": "bef2bd9430c9696831f6ab801c5171d119cc463321dbf5b4667b5bfa11657976",
+      "deploy/compose.bench.yaml": "464ed793ef982b63281632e283c8b71638e32a7da12256a0852a97c3ef47ca41"
+    },
+    "fake_profile": "# Upstream behavior for `make bench` (PLAN.md \u00a716.1). These are fake-provider settings,\n# not measurements: TTFT 300 ms, then 100 chunks 20 ms apart (about 2.3 s per stream).\nttft_ms: 300\ninterval_ms: 20\nchunks: 100\n",
+    "cpusets": {
+      "gateway": "0,1",
+      "fake-provider": "2,3",
+      "k6": "4-7",
+      "fake_workers": "2"
+    }
+  },
+  "runs": [
+    {
+      "name": "openai-direct-20rps-r1",
+      "path": "openai",
+      "target": "direct",
+      "vus": null,
+      "rate": 20,
+      "rep": 1,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm -T --name switchboard-bench-k6-openai-direct-20rps-r1 --user 1000:1000 -v /home/hp-unix/projects/repositories/llm-gateway/bench/results/capacity-20261130T233915Z-39b3e8f/runs/openai-direct-20rps-r1:/results -e TARGET_URL=http://fake-provider:8000/v1/chat/completions -e MODEL=fake-chat -e VUS=20 -e WARMUP_S=15 -e DURATION_S=60 -e PROMPT_TOKENS=500 -e SUMMARY_PATH=/results/k6-summary.json -e EXECUTOR=constant-arrival-rate -e RATE=20 k6 run --quiet --no-color /scripts/chat_stream.js",
+      "loadavg_before": [
+        8.3076171875,
+        7.27099609375,
+        6.77001953125
+      ],
+      "measure_started_at": 1796082017.091961,
+      "k6_exit_code": 0,
+      "measure_ended_at": 1796082083.0904238,
+      "wall_s": 83.6,
+      "loadavg_after": [
+        4.73779296875,
+        6.49267578125,
+        6.54736328125
+      ]
+    },
+    {
+      "name": "openai-gateway-20rps-r1",
+      "path": "openai",
+      "target": "gateway",
+      "vus": null,
+      "rate": 20,
+      "rep": 1,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm -T --name switchboard-bench-k6-openai-gateway-20rps-r1 --user 1000:1000 -v /home/hp-unix/projects/repositories/llm-gateway/bench/results/capacity-20261130T233915Z-39b3e8f/runs/openai-gateway-20rps-r1:/results -e TARGET_URL=http://gateway:8080/v1/chat/completions -e MODEL=fake -e API_KEY=<bench-key> -e VUS=20 -e WARMUP_S=15 -e DURATION_S=60 -e PROMPT_TOKENS=500 -e SUMMARY_PATH=/results/k6-summary.json -e EXECUTOR=constant-arrival-rate -e RATE=20 k6 run --quiet --no-color /scripts/chat_stream.js",
+      "loadavg_before": [
+        4.67919921875,
+        6.42626953125,
+        6.52490234375
+      ],
+      "measure_started_at": 1796082112.5256753,
+      "k6_exit_code": 0,
+      "measure_ended_at": 1796082176.5598617,
+      "wall_s": 82.2,
+      "loadavg_after": [
+        7.61962890625,
+        6.912109375,
+        6.685546875
+      ]
+    },
+    {
+      "name": "anthropic-direct-20rps-r1",
+      "path": "anthropic",
+      "target": "direct",
+      "vus": null,
+      "rate": 20,
+      "rep": 1,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm -T --name switchboard-bench-k6-anthropic-direct-20rps-r1 --user 1000:1000 -v /home/hp-unix/projects/repositories/llm-gateway/bench/results/capacity-20261130T233915Z-39b3e8f/runs/anthropic-direct-20rps-r1:/results -e TARGET_URL=http://fake-provider:8000/v1/messages -e MODEL=fake-claude -e FORMAT=anthropic -e VUS=20 -e WARMUP_S=15 -e DURATION_S=60 -e PROMPT_TOKENS=500 -e SUMMARY_PATH=/results/k6-summary.json -e EXECUTOR=constant-arrival-rate -e RATE=20 k6 run --quiet --no-color /scripts/chat_stream.js",
+      "loadavg_before": [
+        6.521484375,
+        6.7001953125,
+        6.61865234375
+      ],
+      "measure_started_at": 1796082205.7185583,
+      "k6_exit_code": 0,
+      "measure_ended_at": 1796082271.8136888,
+      "wall_s": 83.6,
+      "loadavg_after": [
+        7.23046875,
+        6.984375,
+        6.7333984375
+      ]
+    },
+    {
+      "name": "anthropic-gateway-20rps-r1",
+      "path": "anthropic",
+      "target": "gateway",
+      "vus": null,
+      "rate": 20,
+      "rep": 1,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm -T --name switchboard-bench-k6-anthropic-gateway-20rps-r1 --user 1000:1000 -v /home/hp-unix/projects/repositories/llm-gateway/bench/results/capacity-20261130T233915Z-39b3e8f/runs/anthropic-gateway-20rps-r1:/results -e TARGET_URL=http://gateway:8080/v1/chat/completions -e MODEL=fake-claude -e API_KEY=<bench-key> -e VUS=20 -e WARMUP_S=15 -e DURATION_S=60 -e PROMPT_TOKENS=500 -e SUMMARY_PATH=/results/k6-summary.json -e EXECUTOR=constant-arrival-rate -e RATE=20 k6 run --quiet --no-color /scripts/chat_stream.js",
+      "loadavg_before": [
+        6.35888671875,
+        6.8037109375,
+        6.6767578125
+      ],
+      "measure_started_at": 1796082300.6363437,
+      "k6_exit_code": 0,
+      "measure_ended_at": 1796082363.8506691,
+      "wall_s": 81.1,
+      "loadavg_after": [
+        3.8310546875,
+        5.9267578125,
+        6.3798828125
+      ]
+    }
+  ],
+  "finished_at": "2026-11-30T23:46:15+00:00"
+}

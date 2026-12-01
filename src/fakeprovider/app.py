@@ -262,11 +262,12 @@ class FakeProvider:
             {"path": "/v1/embeddings", "body": payload, "headers": _plain(request.headers)}
         )
         encoding = str(payload.get("encoding_format") or "float")
+        model = str(payload.get("model") or "fake-embed")
         data = [
             {
                 "object": "embedding",
                 "index": i,
-                "embedding": oai.encode_embedding(oai.embedding(text, dimensions), encoding),
+                "embedding": oai.encode_embedding(oai.embedding(text, dimensions, model), encoding),
             }
             for i, text in enumerate(texts)
         ]
@@ -274,7 +275,7 @@ class FakeProvider:
         body = {
             "object": "list",
             "data": data,
-            "model": payload.get("model") or "fake-embed",
+            "model": model,
             "usage": {"prompt_tokens": tokens, "total_tokens": tokens},
         }
         await _json(request.send, 200, orjson.dumps(body))

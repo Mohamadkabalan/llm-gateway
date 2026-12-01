@@ -182,23 +182,55 @@ logs: ## Follow gateway logs
 	$(COMPOSE) logs -f gateway
 
 # --- measurement -----------------------------------------------------------------------
+# Each runner brings up its own stack (deploy/compose.bench.yaml, project
+# switchboard-bench), separate from `make up`. Quiet the machine first: every run records
+# the load average, and docs/BENCHMARKS.md flags runs made on a busy machine.
+
+K6_IMAGE := switchboard/k6:2.0.0-sse0.2.0
 
 .PHONY: bench
-bench: ## Gateway-added latency at 50/200/500 streams, 3 reps (~70 min; PLAN.md §16.1)
+bench: ## Gateway-added latency: 2 upstream paths x 50/200/500 streams x 3 reps (~2.5 h; PLAN.md §16.1)
 	uv run python -m bench.run --levels 50,200,500 --reps 3 --warmup 30 --duration 180
 
 .PHONY: bench-quick
-bench-quick: ## Same matrix, 1 rep, short runs (~8 min); results are git-ignored
+bench-quick: ## Same matrix, 1 rep, short runs (~15 min); results are git-ignored
 	uv run python -m bench.run --levels 50,200,500 --reps 1 --warmup 10 --duration 30 --scratch
+
+.PHONY: bench-capacity
+bench-capacity: ## Highest arrival rate one gateway process sustains within the targets (up to 1 h)
+	uv run python -m bench.run --mode capacity --reps 1 --warmup 15 --duration 60
 
 .PHONY: bench-report
 bench-report: ## Rebuild a run's report: make bench-report RUN=bench/results/<run-id>
 	uv run python -m bench.report $(RUN)
 
+.PHONY: bench-smoke
+bench-smoke: secrets ## 30 s of streams through the running stack (run `make up` first); fails on any error
+	docker build -q -t $(K6_IMAGE) bench/k6 >/dev/null
+	@# Its own key (team "smoke"), so it never spends the demo team's budget. Not echoed.
+	@$(COMPOSE) exec -T -e SWITCHBOARD_SMOKE_KEY="$$(grep '^SWITCHBOARD_SMOKE_KEY=' .env | cut -d= -f2-)" \
+		gateway switchboard ensure-key --team smoke --name k6 --secret-env SWITCHBOARD_SMOKE_KEY \
+		--team-budget 1000 >/dev/null
+	mkdir -p bench/results/smoke
+	@docker run --rm --network host --user "$$(id -u):$$(id -g)" \
+		-v "$$PWD/bench/k6:/scripts:ro" -v "$$PWD/bench/results/smoke:/results" \
+		-e TARGET_URL=http://127.0.0.1:$(SB_GATEWAY_PORT)/v1/chat/completions -e MODEL=fake \
+		-e API_KEY="$$(grep '^SWITCHBOARD_SMOKE_KEY=' .env | cut -d= -f2-)" \
+		-e VUS=10 -e WARMUP_S=0 -e DURATION_S=30 -e PROMPT_TOKENS=100 -e THRESHOLDS=1 \
+		$(K6_IMAGE) run --no-color /scripts/chat_stream.js
+
 .PHONY: chaos
-chaos: ## Kill/degrade the primary provider under load (Phase 8)
-	@echo "chaos arrives in Phase 8." && exit 1
+chaos: ## Kill and degrade the primary under load, fallback on vs off (~35 min; PLAN.md §16.2)
+	uv run python -m bench.chaos
 
 .PHONY: cost-demo
-cost-demo: ## Replay 1,000 requests with and without caching/routing (Phase 8)
-	@echo "cost-demo arrives in Phase 8." && exit 1
+cost-demo: ## Replay 1,000 dolly-15k requests in 4 configurations: simulated tokens, real prices (~20 min)
+	uv run python -m bench.costdemo.run
+
+.PHONY: cost-demo-live
+cost-demo-live: ## Real providers, real money: a 50-request pilot, then the run only if APPROVE_USD covers it
+	uv run python -m bench.costdemo.run --live $(if $(APPROVE_USD),--approve-usd $(APPROVE_USD))
+
+.PHONY: benchmarks-doc
+benchmarks-doc: ## Regenerate docs/BENCHMARKS.md and docs/img/ from the runs in bench/results/
+	uv run python -m bench.docs

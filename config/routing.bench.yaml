@@ -1,4 +1,5 @@
-# Routing config for `make bench`: one fake provider, sized for 500+ concurrent streams.
+# Routing config for `make bench`: the fake provider in both wire formats, sized for 500+
+# concurrent streams.
 version: 1
 pricing: pricing/2026-11-27.yaml   # costs are computed on every request, as in production
 
@@ -8,11 +9,22 @@ providers:
     base_url: http://fake-provider:8000/v1
     # One connection per in-flight stream; idle ones are kept for reuse (keepalive_expiry).
     pool: { max_connections: 2000 }
+  # The same fake through the Anthropic translation (the "translation path", §16.1).
+  fake-anthropic:
+    type: anthropic
+    base_url: http://fake-provider:8000
+    api_version: "2026-10-21"
+    pool: { max_connections: 2000 }
 
 models:
   fake/fake-chat:
     upstream_model: fake-chat
+  fake-anthropic/fake-claude:
+    upstream_model: fake-claude
+    defaults: { max_tokens: 256 }
 
 aliases:
   fake:
     targets: [{ model: fake/fake-chat }]
+  fake-claude:
+    targets: [{ model: fake-anthropic/fake-claude }]

@@ -1,0 +1,72 @@
+# Routing config for `make cost-demo-live` (PLAN.md §16.3): real providers, real money.
+#
+# Run only through bench/costdemo/run.py --live, which runs a 50-request pilot first,
+# projects the full cost and refuses to continue past the budget you approve. Keys come
+# from .env. The aliases and rules below are identical to routing.costdemo.yaml (a unit
+# test checks it), so the four configurations mean the same thing in both modes.
+version: 1
+pricing: pricing/2026-11-27.yaml
+
+providers:
+  anthropic:
+    type: anthropic
+    base_url: https://api.anthropic.com
+    api_key_env: ANTHROPIC_API_KEY
+    api_version: "2026-10-21"
+    unsupported_params: drop
+  openai:
+    type: openai
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+    optional: true   # only configuration D needs it (embeddings)
+
+models:
+  anthropic/claude-sonnet-5-5:
+    upstream_model: claude-sonnet-5-5
+    defaults: { max_tokens: 1024 }
+  anthropic/claude-haiku-5-5:
+    upstream_model: claude-haiku-5-5
+    defaults: { max_tokens: 1024 }
+  openai/text-embedding-3-small:
+    upstream_model: text-embedding-3-small
+    kind: embedding
+
+# --- identical in routing.costdemo.yaml from here on ---
+aliases:
+  smart:
+    targets: [{ model: anthropic/claude-sonnet-5-5 }]
+    cache: { exact: { ttl: 1h } }
+  fast:
+    targets: [{ model: anthropic/claude-haiku-5-5 }]
+    cache: { exact: { ttl: 1h } }
+  embed:
+    targets: [{ model: openai/text-embedding-3-small }]
+
+# Every request asks for `smart`; the key's tag picks the configuration (§16.3).
+rules:
+  # (A) everything on Sonnet, no cache
+  - name: config-a
+    when: { tags_any: [config-a] }
+    use: { alias: smart, cache: {} }
+  # (B) A plus the exact cache
+  - name: config-b
+    when: { tags_any: [config-b] }
+    use: { alias: smart }
+  # (C) B plus short, tool-free prompts on Haiku
+  - name: config-c-short
+    when: { tags_any: [config-c], has_tools: false, prompt_tokens: { lte: 200 } }
+    use: { alias: fast }
+  - name: config-c
+    when: { tags_any: [config-c] }
+    use: { alias: smart }
+  # (D) C plus the semantic cache
+  - name: config-d-short
+    when: { tags_any: [config-d], has_tools: false, prompt_tokens: { lte: 200 } }
+    use:
+      alias: fast
+      cache: { exact: { ttl: 1h }, semantic: { embedding: embed, threshold: 0.95, ttl: 1h } }
+  - name: config-d
+    when: { tags_any: [config-d] }
+    use:
+      alias: smart
+      cache: { exact: { ttl: 1h }, semantic: { embedding: embed, threshold: 0.95, ttl: 1h } }

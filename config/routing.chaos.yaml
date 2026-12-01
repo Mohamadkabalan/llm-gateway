@@ -1,0 +1,42 @@
+# Routing config for `make chaos` (PLAN.md §16.2). The primary is the fake in Anthropic
+# format; the fallback is a second fake container in OpenAI format. The chaos runner
+# kills or degrades the primary under load, once with each alias:
+#
+#   smart              fallback on
+#   smart-nofallback   the same primary, no fallback (the control run)
+version: 1
+pricing: pricing/2026-11-27.yaml
+
+defaults:
+  # Production defaults, except a first-token timeout short enough that a hung primary
+  # shows up within the run (scenario B makes it 30 s slow).
+  timeouts: { connect: 2s, first_token: 3s, idle: 30s, total: 60s }
+  retry: { max_attempts: 2, base_delay: 250ms, max_delay: 4s, honor_retry_after_up_to: 10s, budget_ratio: 0.2 }
+  breaker: { window: 30s, min_requests: 20, failure_rate: 0.5, cooldown: 30s, max_cooldown: 5m, half_open_probes: 3 }
+
+# The provider names match rows in the pricing file (which is immutable once committed);
+# the base URLs point at the two chaos containers.
+providers:
+  fake-anthropic:   # the primary
+    type: anthropic
+    base_url: http://fake-primary:8000
+    api_version: "2026-10-21"
+    pool: { max_connections: 1000 }
+  fake:             # the fallback
+    type: openai
+    base_url: http://fake-secondary:8000/v1
+    pool: { max_connections: 1000 }
+
+models:
+  fake-anthropic/fake-claude:
+    upstream_model: fake-claude
+    defaults: { max_tokens: 256 }
+  fake/fake-chat:
+    upstream_model: fake-chat
+
+aliases:
+  smart:
+    targets: [{ model: fake-anthropic/fake-claude }]
+    fallbacks: [fake/fake-chat]
+  smart-nofallback:
+    targets: [{ model: fake-anthropic/fake-claude }]

@@ -1,0 +1,128 @@
+{
+  "kind": "chaos",
+  "started_at": "2026-11-30T22:49:51+00:00",
+  "command": "uv run python -m bench.chaos",
+  "parameters": {
+    "scenarios": [
+      "kill",
+      "degrade"
+    ],
+    "fallback": [
+      "on",
+      "off"
+    ],
+    "vus": 100,
+    "duration_s": 360,
+    "fault_at_s": 120,
+    "heal_at_s": 240,
+    "fail_sleep_s": 1.0,
+    "degrade": {
+      "ttft_ms": 30000,
+      "fault": "status",
+      "status": 529,
+      "fault_rate": 0.3
+    },
+    "routing": "config/routing.chaos.yaml",
+    "fake_profile": "config/fake/chaos.yaml"
+  },
+  "environment": {
+    "host": {
+      "cpu_model": "Intel(R) Core(TM) i7-10510U CPU @ 1.80GHz",
+      "logical_cpus": 8,
+      "memory_gib": 15.5,
+      "kernel": "6.6.87.2-microsoft-standard-WSL2",
+      "wsl": true,
+      "python": "3.14.4",
+      "loadavg": [
+        2.43603515625,
+        4.35400390625,
+        6.3681640625
+      ],
+      "cpu_topology": "CPU CORE SOCKET\n  0    0      0\n  1    0      0\n  2    1      0\n  3    1      0\n  4    2      0\n  5    2      0\n  6    3      0\n  7    3      0\n"
+    },
+    "docker": {
+      "server_version": "29.0.1",
+      "operating_system": "Docker Desktop",
+      "ncpu": 8,
+      "mem_total_gib": 15.5,
+      "other_running_containers": [
+        "lex-api-1",
+        "lex-phoenix-1",
+        "lex-db-1",
+        "portfolio-queue-1",
+        "portfolio-app-1",
+        "back-office-bo-1",
+        "back-office-redis-1",
+        "back-office-pgsql-1",
+        "b2b-portal-laravel.test-1",
+        "primemedia-app",
+        "primemedia-redis",
+        "primemedia-mysql"
+      ]
+    },
+    "git": {
+      "sha": "39b3e8f54db37abe2893b257d73dd8370ea1fc2c",
+      "dirty": true
+    },
+    "images": {
+      "gateway": "sha256:4d87b13dadecf080f12f7283087f6775f77dd9170e693c2a810de79aedb70b4b",
+      "k6": "k6 v2.0.0 (go1.27.3, linux/amd64)\nExtensions:\n  github.com/phymbert/xk6-sse v0.2.0, k6/x/sse [js]"
+    },
+    "files_sha256": {
+      "config/routing.bench.yaml": "97148cb6269df0592e0247f9835aaf4832723318615b712c7d3d99eecc319bc7",
+      "config/routing.chaos.yaml": "67e8a0e8a2e7a41e018ba53173025ad4b780f311ceda4d6a442bef1d3e5f3b59",
+      "config/routing.costdemo.yaml": "688f8e555a7aaaf9a6bc9d7f6d8d0c911bc18017af66d2f1961ec0ef24a6c261",
+      "config/fake/bench.yaml": "e5d381de7495d26fd0f34d1036fac1a5354511b2c6211edde6b6cd37f91d2e49",
+      "config/fake/chaos.yaml": "bfcb52e9d052c892b4b85456e1403df0f96a49ca850df792384476733116516d",
+      "config/fake/costdemo.yaml": "0c4637a2880d64e885af5de0fe0799d6c609db7d78a14a303c6401ae7c08c5db",
+      "bench/k6/chat_stream.js": "bef2bd9430c9696831f6ab801c5171d119cc463321dbf5b4667b5bfa11657976",
+      "deploy/compose.bench.yaml": "464ed793ef982b63281632e283c8b71638e32a7da12256a0852a97c3ef47ca41"
+    },
+    "fake_profile": "# Upstream behavior for `make bench` (PLAN.md \u00a716.1). These are fake-provider settings,\n# not measurements: TTFT 300 ms, then 100 chunks 20 ms apart (about 2.3 s per stream).\nttft_ms: 300\ninterval_ms: 20\nchunks: 100\n",
+    "cpusets": {
+      "gateway": "0,1",
+      "fake-provider": "2,3",
+      "k6": "4-7",
+      "fake_workers": "2"
+    }
+  },
+  "runs": [
+    {
+      "name": "kill-fallback-on",
+      "scenario": "kill",
+      "fallback": "on",
+      "alias": "smart",
+      "k6_exit_code": 0,
+      "requests": 13019,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm -T --name switchboard-bench-k6-chaos-kill-fallback-on --user 1000:1000 -v /home/hp-unix/projects/repositories/llm-gateway/bench/results/chaos-20261130T224951Z-39b3e8f/runs/kill-fallback-on:/results -e TARGET_URL=http://gateway:8080/v1/chat/completions -e MODEL=smart -e API_KEY=<bench-key> -e VUS=100 -e WARMUP_S=0 -e DURATION_S=360 -e PROMPT_TOKENS=200 -e RECORD=1 -e FAIL_SLEEP_S=1.0 -e SUMMARY_PATH=/results/k6-summary.json k6 run --quiet --no-color --out csv=/results/samples.csv.gz /scripts/chat_stream.js"
+    },
+    {
+      "name": "kill-fallback-off",
+      "scenario": "kill",
+      "fallback": "off",
+      "alias": "smart-nofallback",
+      "k6_exit_code": 0,
+      "requests": 25841,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm -T --name switchboard-bench-k6-chaos-kill-fallback-off --user 1000:1000 -v /home/hp-unix/projects/repositories/llm-gateway/bench/results/chaos-20261130T224951Z-39b3e8f/runs/kill-fallback-off:/results -e TARGET_URL=http://gateway:8080/v1/chat/completions -e MODEL=smart-nofallback -e API_KEY=<bench-key> -e VUS=100 -e WARMUP_S=0 -e DURATION_S=360 -e PROMPT_TOKENS=200 -e RECORD=1 -e FAIL_SLEEP_S=1.0 -e SUMMARY_PATH=/results/k6-summary.json k6 run --quiet --no-color --out csv=/results/samples.csv.gz /scripts/chat_stream.js"
+    },
+    {
+      "name": "degrade-fallback-on",
+      "scenario": "degrade",
+      "fallback": "on",
+      "alias": "smart",
+      "k6_exit_code": 0,
+      "requests": 13454,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm -T --name switchboard-bench-k6-chaos-degrade-fallback-on --user 1000:1000 -v /home/hp-unix/projects/repositories/llm-gateway/bench/results/chaos-20261130T224951Z-39b3e8f/runs/degrade-fallback-on:/results -e TARGET_URL=http://gateway:8080/v1/chat/completions -e MODEL=smart -e API_KEY=<bench-key> -e VUS=100 -e WARMUP_S=0 -e DURATION_S=360 -e PROMPT_TOKENS=200 -e RECORD=1 -e FAIL_SLEEP_S=1.0 -e SUMMARY_PATH=/results/k6-summary.json k6 run --quiet --no-color --out csv=/results/samples.csv.gz /scripts/chat_stream.js"
+    },
+    {
+      "name": "degrade-fallback-off",
+      "scenario": "degrade",
+      "fallback": "off",
+      "alias": "smart-nofallback",
+      "k6_exit_code": 0,
+      "requests": 25335,
+      "command": "docker compose -f /home/hp-unix/projects/repositories/llm-gateway/deploy/compose.bench.yaml run --rm -T --name switchboard-bench-k6-chaos-degrade-fallback-off --user 1000:1000 -v /home/hp-unix/projects/repositories/llm-gateway/bench/results/chaos-20261130T224951Z-39b3e8f/runs/degrade-fallback-off:/results -e TARGET_URL=http://gateway:8080/v1/chat/completions -e MODEL=smart-nofallback -e API_KEY=<bench-key> -e VUS=100 -e WARMUP_S=0 -e DURATION_S=360 -e PROMPT_TOKENS=200 -e RECORD=1 -e FAIL_SLEEP_S=1.0 -e SUMMARY_PATH=/results/k6-summary.json k6 run --quiet --no-color --out csv=/results/samples.csv.gz /scripts/chat_stream.js"
+    }
+  ],
+  "finished_at": "2026-11-30T23:18:39+00:00"
+}
