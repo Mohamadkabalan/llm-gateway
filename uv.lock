@@ -1609,16 +1609,16 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.11" },
     { name = "pydantic-settings", specifier = ">=2.8" },
     { name = "pyyaml", specifier = ">=6.0.2" },
-    { name = "redis", extras = ["hiredis"], specifier = ">=6.0" },
+    { name = "redis", extras = ["hiredis"], specifier = ">=8.1.0" },
     { name = "structlog", specifier = ">=25.1" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.34" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "asgi-lifespan", specifier = ">=2.1" },
     { name = "asyncpg-stubs", specifier = ">=0.30" },
-    { name = "fakeredis", extras = ["lua"], specifier = ">=2.26" },
+    { name = "fakeredis", extras = ["lua"], specifier = ">=2.40.0" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "hypothesis", specifier = ">=6.130" },
     { name = "mypy", specifier = ">=1.15" },
