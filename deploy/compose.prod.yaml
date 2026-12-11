@@ -168,7 +168,7 @@ services:
 
   redis:
     <<: *service
-    image: redis:8.10.3-alpine
+    image: redis:8.12.0-alpine
     # Counters, breakers, sessions and the exact cache: memory-bound, so cap it and evict
     # only keys with a TTL (cache entries) when full.
     command: ["redis-server", "--maxmemory", "${SB_REDIS_MAXMEMORY:-512mb}", "--maxmemory-policy", "volatile-lru", "--appendonly", "yes"]
