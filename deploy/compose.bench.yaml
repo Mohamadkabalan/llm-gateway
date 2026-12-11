@@ -83,7 +83,7 @@ services:
       retries: 30
 
   redis:
-    image: redis:8.10.3-alpine
+    image: redis:8.12.0-alpine
     cpuset: "${SB_BENCH_CPUS_DATA:-6,7}"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]

@@ -158,7 +158,7 @@ services:
 
   redis:
     <<: *hardening
-    image: redis:8.10.3-alpine
+    image: redis:8.12.0-alpine
     ports:
       - "127.0.0.1:${SB_REDIS_PORT:-7379}:6379"
     volumes:
