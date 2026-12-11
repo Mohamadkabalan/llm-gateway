@@ -206,7 +206,7 @@ services:
 
   grafana:
     <<: *service
-    image: grafana/grafana:13.2.7
+    image: grafana/grafana:13.3.2
     environment:
       GF_SERVER_ROOT_URL: https://${SB_GRAFANA_DOMAIN}
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
