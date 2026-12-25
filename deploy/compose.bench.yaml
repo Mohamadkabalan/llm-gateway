@@ -69,7 +69,7 @@ services:
     restart: "no"
 
   postgres:
-    image: pgvector/pgvector:0.8.7-pg18-trixie
+    image: pgvector/pgvector:1.0.0-pg18-trixie
     environment:
       POSTGRES_USER: bench
       POSTGRES_PASSWORD: bench-local-only
