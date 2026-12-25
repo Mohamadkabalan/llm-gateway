@@ -96,7 +96,7 @@ services:
   # One-shot after the migrations: Grafana's read-only database role (ledger and team
   # names only), so the dashboards never hold the application's credentials.
   grafana-db-role:
-    image: pgvector/pgvector:0.8.7-pg18-trixie
+    image: pgvector/pgvector:1.0.0-pg18-trixie
     entrypoint: ["sh", "-ec"]
     command:
       - psql -v ON_ERROR_STOP=1 -q -v reader_password="$$GRAFANA_DB_PASSWORD" -f /sql/grafana-reader.sql
@@ -151,7 +151,7 @@ services:
 
   postgres:
     <<: *service
-    image: pgvector/pgvector:0.8.7-pg18-trixie
+    image: pgvector/pgvector:1.0.0-pg18-trixie
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-switchboard}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
